@@ -57,6 +57,10 @@
             <button class="action" type="button" [disabled]="!!progress()" (click)="sharing.set(true)" data-testid="button-share">Share album</button>
           }
         </div>
+        <label class="option">
+          <input type="checkbox" [checked]="findPlaces()" [disabled]="!!progress()" (change)="findPlaces.set(!findPlaces())" data-testid="input-find-places" />
+          <span>Find public places near my photos<small>Uses each photo’s location once, then discards it. Only you see the matches unless you recommend one.</small></span>
+        </label>
         <div class="messages" aria-live="polite">
           @if (progress(); as current) {
             <progress [value]="current.done" [max]="current.total" aria-label="Photos added"></progress>
@@ -142,6 +146,10 @@
       </article>
     </div>
   </section>
+
+  @if (album.enabled) {
+    <app-nearby-places />
+  }
 </main>
 
 <section *ngIf="selectedPhoto as photo" class="detail-backdrop" aria-label="Selected photo details">
@@ -170,6 +178,7 @@
         }
       </dl>
       @if (photo.reasons) {
+        <app-photo-places [photoId]="photo.id" />
         <div class="actions">
           @if (confirmingDelete()) {
             <button class="action action--primary" type="button" [disabled]="deleting()" (click)="deletePhoto(photo)" data-testid="button-confirm-delete">Delete for good</button>

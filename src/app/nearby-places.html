@@ -1,0 +1,45 @@
+<section class="nearby" aria-labelledby="nearby-title" data-testid="section-nearby">
+  <div>
+    <p class="eyebrow">On your way home</p>
+    <h2 id="nearby-title">Good places nearby</h2>
+    <p>Parks, museums, libraries and landmarks other people recommend. Your location is rounded to about 1 km before it’s sent, and it isn’t saved.</p>
+  </div>
+
+  <div>
+    <div class="row">
+      <button type="button" class="button button--primary" [disabled]="locating()" (click)="find()" data-testid="button-find-nearby">{{ locating() ? 'Finding places…' : 'Find places near me' }}</button>
+      <label for="radius">Within</label>
+      <select #choice id="radius" (change)="radius.set(+choice.value)" data-testid="select-radius">
+        @for (option of radii; track option) {
+          <option [value]="option" [selected]="option === radius()">{{ option }} {{ unit }}</option>
+        }
+      </select>
+    </div>
+
+    <div aria-live="polite">
+      @if (message()) {
+        <p data-testid="text-nearby-message">{{ message() }}</p>
+      }
+      @if (visible(); as found) {
+        @if (found.length) {
+          <p>{{ found.length }} place{{ found.length === 1 ? '' : 's' }}, nearest first. Check opening hours before you go.</p>
+        } @else {
+          <p data-testid="text-nearby-empty">Nobody has recommended a place within {{ radius() }} {{ unit }} yet.{{ radius() < radii[2] ? ' Try a wider distance.' : '' }}</p>
+        }
+      }
+    </div>
+
+    <ul class="places">
+      @for (place of visible(); track place.id) {
+        <li [attr.data-testid]="'card-place-' + place.id">
+          <small>{{ place.kind }} · {{ place.distance < 0.1 ? 'under 0.1' : place.distance.toFixed(1) }} {{ unit }}</small>
+          <h3>{{ place.name }}</h3>
+          <a [href]="directions(place)" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'Directions to ' + place.name">Directions</a>
+          @if (place.website) {
+            <a [href]="place.website" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'Website of ' + place.name">Website</a>
+          }
+        </li>
+      }
+    </ul>
+  </div>
+</section>

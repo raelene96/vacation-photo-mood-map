@@ -18,7 +18,7 @@ import httpx
 import numpy as np
 import onnxruntime
 from fastembed import ImageEmbedding, TextEmbedding
-from PIL import Image
+from PIL import Image, ImageFilter
 from rapidocr import RapidOCR
 
 MODELS = Path(__file__).parent.parent / "models"
@@ -147,6 +147,15 @@ def model_file(source: str, sha256: str) -> str:
     return str(path)
 
 
+def _yolox_grid() -> tuple[np.ndarray, np.ndarray]:
+    """Cell position and size for each row of YOLOX output, used to turn it into boxes."""
+    cells = [np.stack(np.meshgrid(np.arange(640 // s), np.arange(640 // s)), 2).reshape(-1, 2) for s in (8, 16, 32)]
+    return np.concatenate(cells), np.repeat((8, 16, 32), [len(c) for c in cells])
+
+
+GRID, STRIDE = _yolox_grid()
+
+
 def _softmax(values: np.ndarray) -> np.ndarray:
     exp = np.exp(values - values.max())
     return exp / exp.sum()
@@ -206,16 +215,34 @@ class Vision:
             scores[group] += float(probability)
         return scores
 
+    def background(self, image: Image.Image) -> np.ndarray:
+        """Embed the scene with everyone blurred out, to recognise the same place again."""
+        with self._lock:
+            found, scale = self._detect(image)
+            scene = image.copy()
+            blurred = image.filter(ImageFilter.GaussianBlur(max(image.size) / 25))
+            for index in np.flatnonzero(found[:, 4] * found[:, 5 + PERSON_CLASS] >= PERSON_SCORE):
+                x, y = (found[index, :2] + GRID[index]) * STRIDE[index] / scale
+                w, h = np.exp(found[index, 2:4]) * STRIDE[index] / scale * 1.1
+                box = tuple(int(v) for v in (max(0, x - w / 2), max(0, y - h / 2),
+                                             min(image.width, x + w / 2), min(image.height, y + h / 2)))
+                if box[0] < box[2] and box[1] < box[3]:
+                    scene.paste(blurred.crop(box), box)
+            return _unit(self._image.embed([scene]))[0]
+
     def object_scores(self, image: Image.Image) -> tuple[float, float]:
         """Highest score for a person at any angle, and for a vehicle or street sign."""
+        found, _ = self._detect(image)
+        scores = found[:, 4:5] * found[:, 5:]
+        return float(scores[:, PERSON_CLASS].max()), float(scores[:, STREET_CLASSES].max())
+
+    def _detect(self, image: Image.Image) -> tuple[np.ndarray, float]:
         scale = 640 / max(image.size)
         view = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))))
         canvas = np.full((640, 640, 3), 114, dtype=np.float32)
         canvas[: view.height, : view.width] = np.asarray(view)
         name = self._objects.get_inputs()[0].name
-        found = self._objects.run(None, {name: canvas.transpose(2, 0, 1)[None]})[0][0]
-        scores = found[:, 4:5] * found[:, 5:]
-        return float(scores[:, PERSON_CLASS].max()), float(scores[:, STREET_CLASSES].max())
+        return self._objects.run(None, {name: canvas.transpose(2, 0, 1)[None]})[0][0], scale
 
     def count_faces(self, image: Image.Image) -> int:
         """Look at two scales and sideways, since small or rotated faces are easy to miss."""

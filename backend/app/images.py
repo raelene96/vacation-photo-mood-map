@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 
-from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+from PIL import ExifTags, Image, ImageCms, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
@@ -45,6 +45,22 @@ def clean(data: bytes) -> Image.Image:
     bare = Image.new("RGB", pixels.size)
     bare.paste(pixels)
     return bare
+
+
+def gps(data: bytes) -> tuple[float, float] | None:
+    """Read where a photo was taken. The caller uses it once and never stores it."""
+    try:
+        tags = Image.open(io.BytesIO(data), formats=FORMATS).getexif().get_ifd(ExifTags.IFD.GPSInfo)
+        lat, lon = (
+            sum(float(part) / 60**power for power, part in enumerate(tags[key]))
+            * (-1 if tags[key - 1] in ("S", "W") else 1)
+            for key in (ExifTags.GPS.GPSLatitude, ExifTags.GPS.GPSLongitude)
+        )
+    except (KeyError, TypeError, ValueError, ZeroDivisionError, OSError, SyntaxError):
+        return None
+    if not (abs(lat) <= 90 and abs(lon) <= 180) or (lat, lon) == (0, 0):
+        return None  # also rejects NaN; cameras write 0, 0 when they have no fix
+    return lat, lon
 
 
 def to_jpeg(image: Image.Image, longest: int | None = None) -> bytes:

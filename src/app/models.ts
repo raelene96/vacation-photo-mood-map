@@ -14,6 +14,24 @@ export interface PhotoItem {
   aiCaption: string;
   /** Only set on uploaded photos. Empty means the photo can be shared. */
   reasons?: PrivacyReason[];
+  /** Public places that may be in an uploaded photo. */
+  places?: PlaceMatch[];
+}
+
+export interface PlaceMatch {
+  id: string;
+  name: string;
+  kind: string;
+  recommended?: boolean;
+}
+
+export interface NearbyPlace {
+  id: string;
+  name: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  website: string | null;
 }
 
 export interface ShareLink {

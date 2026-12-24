@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 import { API_URL } from './config';
-import { Mood, PhotoItem, PhotoType, PrivacyReason, ShareLink } from './models';
+import { Mood, NearbyPlace, PhotoItem, PhotoType, PlaceMatch, PrivacyReason, ShareLink } from './models';
 
 interface ApiPhoto {
   id: string;
@@ -13,12 +13,16 @@ interface ApiPhoto {
   src: string;
   created_at: string;
   reasons: PrivacyReason[];
+  places: PlaceMatch[];
 }
+
+/** 'unavailable' means the place finder didn't answer. The photo is still added. */
+export type PlaceLookup = 'off' | 'found' | 'none' | 'no_location' | 'unavailable';
 
 interface ApiSharedAlbum {
   mood: Mood | 'all';
   expires_at: string;
-  photos: Omit<ApiPhoto, 'id' | 'created_at' | 'reasons'>[];
+  photos: Omit<ApiPhoto, 'id' | 'created_at' | 'reasons' | 'places'>[];
 }
 
 export interface SharedAlbum {
@@ -71,14 +75,37 @@ export class Album {
     }
   }
 
-  async upload(file: File): Promise<void> {
+  async upload(file: File, findPlaces: boolean): Promise<PlaceLookup> {
     if (!this.token) {
       this.setToken((await this.request<{ token: string }>('POST', '/api/workspaces')).token);
     }
     const form = new FormData();
     form.append('image', file);
-    const photo = toPhotoItem(await this.request<ApiPhoto>('POST', '/api/photos', form));
-    this.photos.update((photos) => [...photos, photo]);
+    form.append('find_places', String(findPlaces));
+    const { place_lookup, ...photo } = await this.request<ApiPhoto & { place_lookup: PlaceLookup }>(
+      'POST',
+      '/api/photos',
+      form,
+    );
+    this.photos.update((photos) => [...photos, toPhotoItem(photo)]);
+    return place_lookup;
+  }
+
+  searchPlaces(name: string): Promise<PlaceMatch[]> {
+    return this.request('POST', '/api/places/search', { name });
+  }
+
+  async setRecommended(id: PhotoItem['id'], placeId: string, recommended: boolean): Promise<void> {
+    const places = await this.request<PlaceMatch[]>(
+      recommended ? 'PUT' : 'DELETE',
+      `/api/photos/${id}/places/${placeId}`,
+    );
+    this.photos.update((photos) => photos.map((photo) => (photo.id === id ? { ...photo, places } : photo)));
+  }
+
+  /** Sends a position rounded to about 1 km. Exact distances are worked out in the browser. */
+  nearbyPlaces(lat: number, lon: number): Promise<NearbyPlace[]> {
+    return this.request('POST', '/api/places/nearby', { lat: +lat.toFixed(2), lon: +lon.toFixed(2) });
   }
 
   /** Resolves to false when BasePic hasn't confirmed removing a shared copy yet. */

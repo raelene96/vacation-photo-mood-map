@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pgvector.psycopg import register_vector
@@ -25,7 +25,8 @@ from pydantic import BaseModel, Field
 
 from .basepic import BasePic, BasePicError
 from .config import Settings
-from .images import SHARED_EDGE, BadImage, clean, to_jpeg
+from .images import SHARED_EDGE, BadImage, clean, gps, to_jpeg
+from .places import Place, PlacesError, Wikidata
 from .vision import MOOD_BASELINES, Vision
 
 log = logging.getLogger("moodmap")
@@ -35,6 +36,9 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_PHOTOS = 200
 MAX_SHARED = 40
 IMAGE_LINK_SECONDS = 6 * 3600
+NEARBY_KM = 30
+# Two photos this alike are offered as the same place. The owner always confirms.
+SAME_PLACE_SIMILARITY = 0.80
 
 Mood = Literal["all", "calm", "awe", "playful", "reflective", "textured", "surreal"]
 
@@ -45,7 +49,21 @@ class ShareRequest(BaseModel):
     expires_in_days: Literal[1, 7, 30, 365] = 30
 
 
-def create_app(settings: Settings | None = None, vision=None, basepic: BasePic | None = None) -> FastAPI:
+class PlaceSearch(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+
+
+class Position(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+def create_app(
+    settings: Settings | None = None,
+    vision=None,
+    basepic: BasePic | None = None,
+    places: Wikidata | None = None,
+) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -58,6 +76,7 @@ def create_app(settings: Settings | None = None, vision=None, basepic: BasePic |
         )
         app.state.vision = vision or Vision()
         app.state.basepic = basepic or BasePic(settings.basepic_url, settings.basepic_key)
+        app.state.places = places or Wikidata()
         with app.state.pool.connection() as conn:
             for mood, vector in app.state.vision.mood_vectors.items():
                 conn.execute(
@@ -69,13 +88,14 @@ def create_app(settings: Settings | None = None, vision=None, basepic: BasePic |
         yield
         app.state.pool.close()
         app.state.basepic.close()
+        app.state.places.close()
 
     app = FastAPI(title="Travel Mood Map API", lifespan=lifespan)
     app.state.settings = settings
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
     register_routes(app)
@@ -124,7 +144,7 @@ def _public_photo(row: dict) -> dict:
     }
 
 
-def _private_photo(request: Request, row: dict) -> dict:
+def _private_photo(request: Request, row: dict, places: list[dict]) -> dict:
     # Rounding keeps the link stable for an hour, so the browser can cache the image.
     expires = int(time.time()) // 3600 * 3600 + IMAGE_LINK_SECONDS
     signature = _signature(request.app.state.settings, row["id"], expires)
@@ -134,7 +154,29 @@ def _private_photo(request: Request, row: dict) -> dict:
         "src": f"{base}/api/photos/{row['id']}/image?expires={expires}&signature={signature}",
         "created_at": row["created_at"].isoformat(),
         "reasons": row["reasons"],
+        "places": places,
     }
+
+
+def _save_places(conn, places: list[Place]) -> None:
+    for place in places:
+        conn.execute(
+            """INSERT INTO places VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE
+               SET name = EXCLUDED.name, kind = EXCLUDED.kind, lat = EXCLUDED.lat,
+                   lon = EXCLUDED.lon, website = EXCLUDED.website""",
+            (place.id, place.name, place.kind, place.lat, place.lon, place.website),
+        )
+
+
+def _places_by_photo(conn, photo_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    grouped = {photo_id: [] for photo_id in photo_ids}
+    for row in conn.execute(
+        """SELECT photo_id, id, name, kind, recommended FROM photo_places JOIN places ON id = place_id
+           WHERE photo_id = ANY(%s) ORDER BY recommended DESC, name""",
+        (photo_ids,),
+    ):
+        grouped[row.pop("photo_id")].append(row)
+    return grouped
 
 
 def remove_marked_copies(app: FastAPI) -> bool:
@@ -182,10 +224,16 @@ def register_routes(app: FastAPI) -> None:
             rows = conn.execute(
                 "SELECT * FROM photos WHERE workspace_id = %s ORDER BY created_at, id", (workspace,)
             ).fetchall()
-        return [_private_photo(request, row) for row in rows]
+            places = _places_by_photo(conn, [row["id"] for row in rows])
+        return [_private_photo(request, row, places[row["id"]]) for row in rows]
 
     @app.post("/api/photos", status_code=201)
-    def add_photo(request: Request, workspace: Workspace, image: Annotated[UploadFile, File()]):
+    def add_photo(
+        request: Request,
+        workspace: Workspace,
+        image: Annotated[UploadFile, File()],
+        find_places: Annotated[bool, Form()] = False,
+    ):
         data = image.file.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, "That photo is over the 25 MB limit.")
@@ -202,6 +250,7 @@ def register_routes(app: FastAPI) -> None:
 
         # If any detector fails this raises, and the photo is never stored as shareable.
         result = app.state.vision.analyze(photo)
+        lookup, places, background = _find_places(data, photo) if find_places else ("off", [], None)
         path = None
         try:
             with pool() as conn:
@@ -218,13 +267,43 @@ def register_routes(app: FastAPI) -> None:
                         result.colors, result.reasons, result.embedding,
                     ),
                 ).fetchone()
+                if background is not None:
+                    places = _recognise(conn, background)
+                    lookup = "found" if places else lookup
+                else:
+                    _save_places(conn, places)
+                for place_id in [getattr(p, "id", p) for p in places]:
+                    conn.execute(
+                        "INSERT INTO photo_places (photo_id, place_id) VALUES (%s, %s)", (row["id"], place_id)
+                    )
+                matched = _places_by_photo(conn, [row["id"]])[row["id"]]
                 path = _photo_path(app.state.settings, row["id"])
                 path.write_bytes(to_jpeg(photo))
         except Exception:
             if path:
                 path.unlink(missing_ok=True)
             raise
-        return _private_photo(request, row)
+        return _private_photo(request, row, matched) | {"place_lookup": lookup}
+
+    def _find_places(data: bytes, photo: Image.Image):
+        """Use the photo's GPS once. Without it, return the background so it can be compared."""
+        position, lookup = gps(data), "no_location"
+        if position:
+            try:
+                places = app.state.places.near(*position)
+                return "found" if places else "none", places, None
+            except PlacesError:
+                lookup = "unavailable"
+        return lookup, [], app.state.vision.background(photo)
+
+    def _recognise(conn, background) -> list[str]:
+        """The recommended place whose background looks most like this one, if any is close."""
+        row = conn.execute(
+            """SELECT place_id, 1 - (background <=> %s) AS similarity FROM photo_places
+               WHERE recommended ORDER BY background <=> %s LIMIT 1""",
+            (background, background),
+        ).fetchone()
+        return [row["place_id"]] if row and row["similarity"] >= SAME_PLACE_SIMILARITY else []
 
     @app.get("/api/photos/{photo_id}/image")
     def photo_image(photo_id: UUID, expires: int, signature: str):
@@ -257,6 +336,66 @@ def register_routes(app: FastAPI) -> None:
             )
         _photo_path(app.state.settings, photo_id).unlink(missing_ok=True)
         return {"copies_removed": remove_marked_copies(app)}
+
+    @app.post("/api/places/search")
+    def search_places(body: PlaceSearch, workspace: Workspace):
+        try:
+            places = app.state.places.search(body.name.strip())
+        except PlacesError as error:
+            raise HTTPException(503, str(error)) from error
+        with pool() as conn:
+            _save_places(conn, places)
+        return [{"id": p.id, "name": p.name, "kind": p.kind} for p in places]
+
+    @app.put("/api/photos/{photo_id}/places/{place_id}")
+    def recommend_place(photo_id: UUID, place_id: str, workspace: Workspace):
+        _require_photo(photo_id, workspace)
+        try:
+            with Image.open(_photo_path(app.state.settings, photo_id)) as private:
+                background = app.state.vision.background(private.convert("RGB"))
+            with pool() as conn:
+                conn.execute(
+                    """INSERT INTO photo_places VALUES (%s, %s, true, %s) ON CONFLICT (photo_id, place_id)
+                       DO UPDATE SET recommended = true, background = EXCLUDED.background""",
+                    (photo_id, place_id, background),
+                )
+                return _places_by_photo(conn, [photo_id])[photo_id]
+        except (FileNotFoundError, psycopg.errors.ForeignKeyViolation) as error:
+            raise HTTPException(404, "That photo or place no longer exists.") from error
+
+    @app.delete("/api/photos/{photo_id}/places/{place_id}")
+    def withdraw_place(photo_id: UUID, place_id: str, workspace: Workspace):
+        _require_photo(photo_id, workspace)
+        with pool() as conn:
+            conn.execute(
+                """UPDATE photo_places SET recommended = false, background = NULL
+                   WHERE photo_id = %s AND place_id = %s""",
+                (photo_id, place_id),
+            )
+            return _places_by_photo(conn, [photo_id])[photo_id]
+
+    def _require_photo(photo_id: UUID, workspace: UUID) -> None:
+        with pool() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM photos WHERE id = %s AND workspace_id = %s", (photo_id, workspace)
+            ).fetchone():
+                raise HTTPException(404, "Photo not found.")
+
+    @app.post("/api/places/nearby")
+    def nearby_places(position: Position):
+        """Recommended places around someone. Their position is rounded and never stored."""
+        lat, lon = round(position.lat, 2), round(position.lon, 2)
+        with pool() as conn:
+            return conn.execute(
+                """SELECT id, name, kind, lat, lon, website FROM (
+                       SELECT *, 12742 * asin(least(1, sqrt(
+                           sin(radians(lat - %(lat)s) / 2) ^ 2 + cos(radians(lat)) * cos(radians(%(lat)s))
+                           * sin(radians(lon - %(lon)s) / 2) ^ 2))) AS km
+                       FROM places
+                       WHERE EXISTS (SELECT 1 FROM photo_places WHERE place_id = places.id AND recommended)
+                   ) nearby WHERE km <= %(limit)s ORDER BY km LIMIT 100""",
+                {"lat": lat, "lon": lon, "limit": NEARBY_KM},
+            ).fetchall()
 
     @app.get("/api/shares")
     def list_shares(workspace: Workspace):

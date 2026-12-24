@@ -1,8 +1,10 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, HostListener, inject, OnInit, signal } from '@angular/core';
 
-import { Album, SharedAlbum } from './album';
+import { Album, PlaceLookup, SharedAlbum } from './album';
 import { describeReasons, Mood, PhotoItem } from './models';
+import { NearbyPlaces } from './nearby-places';
+import { PhotoPlaces } from './photo-places';
 import { ShareDialog } from './share-dialog';
 
 type Theme = 'light' | 'dark';
@@ -17,7 +19,7 @@ interface MoodOption {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, ShareDialog],
+  imports: [CommonModule, NearbyPlaces, PhotoPlaces, ShareDialog],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -110,6 +112,7 @@ export class App implements OnInit {
   protected readonly albumError = signal('');
   protected readonly sharing = signal(false);
 
+  protected readonly findPlaces = signal(false);
   protected readonly progress = signal<{ done: number; total: number } | null>(null);
   protected readonly uploadErrors = signal<string[]>([]);
   protected readonly notice = signal('');
@@ -197,15 +200,17 @@ export class App implements OnInit {
     this.uploadErrors.set([]);
     this.notice.set('');
     this.selectMood('all');
+    const lookups: PlaceLookup[] = [];
     for (const [index, file] of files.entries()) {
       this.progress.set({ done: index, total: files.length });
       try {
-        await this.album.upload(file);
+        lookups.push(await this.album.upload(file, this.findPlaces()));
       } catch (error) {
         this.uploadErrors.update((errors) => [...errors, `${file.name}: ${(error as Error).message}`]);
       }
     }
     this.progress.set(null);
+    this.notice.set(describeLookups(lookups));
   }
 
   protected async deletePhoto(photo: PhotoItem): Promise<void> {
@@ -285,4 +290,18 @@ export class App implements OnInit {
   private applyTheme(): void {
     document.documentElement.dataset['theme'] = this.theme;
   }
+}
+
+function describeLookups(lookups: PlaceLookup[]): string {
+  const searched = lookups.filter((lookup) => lookup !== 'off').length;
+  if (!searched) {
+    return '';
+  }
+  const found = lookups.filter((lookup) => lookup === 'found').length;
+  if (found) {
+    return `Found public places for ${found} of ${searched} photo${searched === 1 ? '' : 's'}. Open a photo to recommend one.`;
+  }
+  return lookups.includes('unavailable')
+    ? 'The place finder isn’t available right now. You can open a photo and search for its place later.'
+    : 'No public places were found from these photos. Open a photo to search for its place by name.';
 }

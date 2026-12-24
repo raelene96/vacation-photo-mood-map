@@ -18,6 +18,7 @@ from PIL import Image
 from app.basepic import BasePic
 from app.config import Settings
 from app.main import create_app
+from app.places import Wikidata
 from app.vision import MOOD_PROMPTS, Analysis
 
 DATABASE = os.getenv("TEST_DATABASE_URL", "postgresql://moodmap:moodmap@localhost:5432/moodmap_test")
@@ -37,6 +38,36 @@ class FakeVision:
         vector = np.zeros(512, dtype=np.float32)
         vector[:2] = 0.9, 0.4
         return Analysis(vector, "Clouds", "nature", ["sky", "chalk", "sand"], ["face"] if red else [])
+
+
+    def background(self, image):
+        return self.analyze(image).embedding
+
+
+class FakeWikidata:
+    """One park at 34.150, -118.140 and one library further away."""
+
+    down = False
+
+    def __init__(self):
+        self.requests = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request.url.params)
+        if self.down:
+            return httpx.Response(429)
+        if request.url.params.get("action") == "wbsearchentities":
+            return httpx.Response(200, json={"search": [{"id": "Q1"}]})
+        row = lambda i, name, kind, lat, lon: {  # noqa: E731
+            "item": {"value": f"http://x/{i}"}, "itemLabel": {"value": name},
+            "kind": {"value": f"http://x/{kind}"}, "loc": {"value": f"Point({lon} {lat})"},
+            "site": {"value": "javascript:alert(1)"},
+        }
+        rows = [row("Q1", "Central Park", "Q22698", 34.150, -118.140), row("Q2", "Q2", "Q7075", 34.150, -118.140),
+                row("Q3", "Far Library", "Q7075", 34.170, -118.140)]
+        if "VALUES ?item" in request.url.params["query"]:
+            rows = rows[:1]  # a name search only returns the places it asked about
+        return httpx.Response(200, json={"results": {"bindings": rows}})
 
 
 class FakeBasePic:
@@ -72,12 +103,17 @@ def vision():
 
 
 @pytest.fixture
-def client(tmp_path, remote, vision):
+def wikidata():
+    return FakeWikidata()
+
+
+@pytest.fixture
+def client(tmp_path, remote, vision, wikidata):
     with psycopg.connect(DATABASE) as conn:
-        conn.execute("DROP TABLE IF EXISTS shared_copies, shares, photos, mood_anchors, workspaces")
+        conn.execute("DROP TABLE IF EXISTS photo_places, places, shared_copies, shares, photos, mood_anchors, workspaces")
     settings = Settings(database_url=DATABASE, photo_dir=tmp_path / "photos")
     basepic = BasePic("https://basepic.test", transport=httpx.MockTransport(remote))
-    app = create_app(settings, vision, basepic)
+    app = create_app(settings, vision, basepic, Wikidata(httpx.MockTransport(wikidata)))
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
 
@@ -97,8 +133,18 @@ def jpeg(color=BLUE, exif=None, size=(80, 60)):
     return buffer.getvalue()
 
 
-def upload(client, auth, data, name="Grandmas-house-Pasadena.jpg"):
-    return client.post("/api/photos", headers=auth, files={"image": (name, data, "image/jpeg")})
+def gps_exif(lat=(34, 9, 1.234), lon=(118, 8, 25.678)):
+    exif = Image.Exif()
+    exif[0x8825] = {1: "N", 2: lat, 3: "W", 4: lon}
+    return exif
+
+
+def upload(client, auth, data, name="Grandmas-house-Pasadena.jpg", **form):
+    return client.post("/api/photos", headers=auth, files={"image": (name, data, "image/jpeg")}, data=form)
+
+
+def nearby(client, lat=34.1512, lon=-118.1423):
+    return client.post("/api/places/nearby", json={"lat": lat, "lon": lon}).json()
 
 
 def share(client, auth, ids, **extra):
@@ -203,3 +249,73 @@ def test_expired_link_is_closed(client, auth):
     with psycopg.connect(DATABASE) as conn:
         conn.execute("UPDATE shares SET expires_at = now() - interval '1 minute'")
     assert client.get(f"/api/shared/{slug}").status_code == 404
+
+
+def test_places_are_only_looked_up_when_asked(client, auth, wikidata):
+    photo = upload(client, auth, jpeg(RED, gps_exif())).json()
+    assert photo["place_lookup"] == "off" and photo["places"] == []
+    assert wikidata.requests == []
+
+
+def test_recommended_place_reaches_others_without_the_photo(client, auth, wikidata, tmp_path):
+    photo = upload(client, auth, jpeg(RED, gps_exif()), find_places="true").json()
+    assert photo["reasons"] == ["face"]
+    assert [p["name"] for p in photo["places"]] == ["Central Park"]  # not the unnamed or distant one
+    sent = wikidata.requests[0]["query"]
+    assert "Point(-118.14 34.15)" in sent  # rounded, not 34.15034, -118.14047
+    with psycopg.connect(DATABASE) as conn:
+        stored = str(conn.execute("SELECT * FROM photos").fetchall() + conn.execute("SELECT * FROM places").fetchall())
+    assert "34.1503" not in stored and "118.1404" not in stored
+    assert nearby(client) == []  # a match alone is not a recommendation
+
+    changed = client.put(f"/api/photos/{photo['id']}/places/Q1", headers=auth).json()
+    assert changed[0]["recommended"] is True
+    assert nearby(client) == [
+        {"id": "Q1", "name": "Central Park", "kind": "Park", "lat": 34.15, "lon": -118.14, "website": None}
+    ]
+    assert nearby(client, lat=40.7, lon=-74.0) == []
+
+    client.delete(f"/api/photos/{photo['id']}/places/Q1", headers=auth)
+    assert nearby(client) == []
+
+
+def test_same_place_listed_once_and_removed_with_its_photos(client, auth):
+    ids = [upload(client, auth, jpeg(exif=gps_exif()), find_places="true").json()["id"] for _ in range(2)]
+    for photo_id in ids:
+        client.put(f"/api/photos/{photo_id}/places/Q1", headers=auth)
+    assert len(nearby(client)) == 1
+    client.delete(f"/api/photos/{ids[0]}", headers=auth)
+    assert len(nearby(client)) == 1
+    client.delete(f"/api/photos/{ids[1]}", headers=auth)
+    assert nearby(client) == []
+
+
+def test_photo_without_location_is_matched_by_background(client, auth):
+    first = upload(client, auth, jpeg(), find_places="true").json()
+    assert first["place_lookup"] == "no_location" and first["places"] == []
+    found = client.post("/api/places/search", headers=auth, json={"name": "central"}).json()
+    client.put(f"/api/photos/{first['id']}/places/{found[0]['id']}", headers=auth)
+
+    second = upload(client, new_album(client), jpeg(), find_places="true").json()
+    assert second["place_lookup"] == "found"
+    assert second["places"] == [{"id": "Q1", "name": "Central Park", "kind": "Park", "recommended": False}]
+
+
+def test_place_finder_outage_does_not_block_uploads(client, auth, wikidata):
+    wikidata.down = True
+    photo = upload(client, auth, jpeg(exif=gps_exif()), find_places="true")
+    assert photo.status_code == 201 and photo.json()["place_lookup"] == "unavailable"
+    assert client.post("/api/places/search", headers=auth, json={"name": "park"}).status_code == 503
+
+
+def test_only_the_owner_can_recommend(client, auth):
+    photo = upload(client, auth, jpeg(exif=gps_exif()), find_places="true").json()
+    other = new_album(client)
+    assert client.put(f"/api/photos/{photo['id']}/places/Q1", headers=other).status_code == 404
+    assert client.put(f"/api/photos/{photo['id']}/places/Q999", headers=auth).status_code == 404
+    assert client.post("/api/places/search", json={"name": "park"}).status_code == 401
+
+
+def test_bad_gps_is_ignored(client, auth):
+    exif = gps_exif(lat=(0, 0, 0), lon=(0, 0, 0))
+    assert upload(client, auth, jpeg(exif=exif), find_places="true").json()["place_lookup"] == "no_location"

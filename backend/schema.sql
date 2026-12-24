@@ -49,3 +49,24 @@ CREATE TABLE IF NOT EXISTS shared_copies (
     remove      boolean NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS shared_copies_share_idx ON shared_copies (share_id, position);
+
+-- Public places from Wikidata. Nothing here comes from a user's photo.
+CREATE TABLE IF NOT EXISTS places (
+    id       text PRIMARY KEY,      -- Wikidata ID
+    name     text NOT NULL,
+    kind     text NOT NULL,
+    lat      double precision NOT NULL,
+    lon      double precision NOT NULL,
+    website  text
+);
+
+-- Places that may match a photo. Other people only see a place once its owner
+-- recommends it, and never see which photo or album it came from.
+CREATE TABLE IF NOT EXISTS photo_places (
+    photo_id     uuid NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    place_id     text NOT NULL REFERENCES places(id),
+    recommended  boolean NOT NULL DEFAULT false,
+    background   vector(512),       -- CLIP embedding with people blurred out, while recommended
+    PRIMARY KEY (photo_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS photo_places_recommended_idx ON photo_places (place_id) WHERE recommended;

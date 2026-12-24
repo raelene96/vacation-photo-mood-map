@@ -193,6 +193,30 @@ h3 {
   outline-offset: 3px;
 }
 
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 34rem;
+  margin-top: var(--space-5);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.option input {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15em;
+  accent-color: var(--color-primary);
+}
+
+.option small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
 .messages p {
   margin-top: var(--space-3);
   font-size: var(--text-sm);
@@ -266,6 +290,16 @@ h3 {
   font-size: var(--text-xs);
 }
 
+app-photo-places,
+app-nearby-places {
+  display: block;
+}
+
+app-photo-places {
+  margin-top: var(--space-8);
+}
+
+app-nearby-places,
 .mood-map,
 .gallery-section {
   margin-top: clamp(var(--space-10), 7vw, var(--space-20));
@@ -403,6 +437,7 @@ h3 {
 
 .detail-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   overflow: auto;
   border-left: 1px solid var(--color-border);
