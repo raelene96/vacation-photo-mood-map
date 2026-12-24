@@ -40,8 +40,10 @@ class FakeVision:
         return Analysis(vector, "Clouds", "nature", ["sky", "chalk", "sand"], ["face"] if red else [])
 
 
+    portrait = False
+
     def background(self, image):
-        return self.analyze(image).embedding
+        return None if self.portrait else self.analyze(image).embedding
 
 
 class FakeWikidata:
@@ -299,6 +301,15 @@ def test_photo_without_location_is_matched_by_background(client, auth):
     second = upload(client, new_album(client), jpeg(), find_places="true").json()
     assert second["place_lookup"] == "found"
     assert second["places"] == [{"id": "Q1", "name": "Central Park", "kind": "Park", "recommended": False}]
+
+
+def test_portraits_are_not_matched_by_background(client, auth, vision):
+    vision.portrait = True
+    first = upload(client, auth, jpeg(exif=gps_exif()), find_places="true").json()
+    assert client.put(f"/api/photos/{first['id']}/places/Q1", headers=auth).status_code == 200
+    assert len(nearby(client)) == 1  # it can still be recommended
+    vision.portrait = False
+    assert upload(client, auth, jpeg(), find_places="true").json()["places"] == []
 
 
 def test_place_finder_outage_does_not_block_uploads(client, auth, wikidata):

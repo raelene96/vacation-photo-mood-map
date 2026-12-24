@@ -215,11 +215,15 @@ class Vision:
             scores[group] += float(probability)
         return scores
 
-    def background(self, image: Image.Image) -> np.ndarray:
-        """Embed the scene with everyone blurred out, to recognise the same place again."""
+    def background(self, image: Image.Image) -> np.ndarray | None:
+        """Embed the scene with everyone blurred out, to recognise the same place again.
+
+        Returns None when people fill over half the photo, since blurred portraits all look alike.
+        """
         with self._lock:
             found, scale = self._detect(image)
             scene = image.copy()
+            covered = np.zeros((image.height, image.width), bool)
             blurred = image.filter(ImageFilter.GaussianBlur(max(image.size) / 25))
             for index in np.flatnonzero(found[:, 4] * found[:, 5 + PERSON_CLASS] >= PERSON_SCORE):
                 x, y = (found[index, :2] + GRID[index]) * STRIDE[index] / scale
@@ -228,6 +232,9 @@ class Vision:
                                              min(image.width, x + w / 2), min(image.height, y + h / 2)))
                 if box[0] < box[2] and box[1] < box[3]:
                     scene.paste(blurred.crop(box), box)
+                    covered[box[1]:box[3], box[0]:box[2]] = True
+            if covered.mean() > 0.5:
+                return None
             return _unit(self._image.embed([scene]))[0]
 
     def object_scores(self, image: Image.Image) -> tuple[float, float]:

@@ -300,7 +300,7 @@ def register_routes(app: FastAPI) -> None:
         """The recommended place whose background looks most like this one, if any is close."""
         row = conn.execute(
             """SELECT place_id, 1 - (background <=> %s) AS similarity FROM photo_places
-               WHERE recommended ORDER BY background <=> %s LIMIT 1""",
+               WHERE recommended AND background IS NOT NULL ORDER BY background <=> %s LIMIT 1""",
             (background, background),
         ).fetchone()
         return [row["place_id"]] if row and row["similarity"] >= SAME_PLACE_SIMILARITY else []

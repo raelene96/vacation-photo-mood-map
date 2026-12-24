@@ -64,7 +64,7 @@ Stopping a link closes it right away and deletes its BasePic copies. A direct im
 1. Tick **Find public places near my photos** before you upload. It's off by default.
 2. The API reads each photo's GPS position in memory, rounds it to about 1 km, and asks [Wikidata](https://www.wikidata.org/) for public places there. It lists the ones within 1.5 km of the photo. The position is then discarded, and the list of matching places is saved privately with your photo.
 3. If a photo has no GPS position, the API compares its background with photos behind existing recommendations, using pgvector. A close match is offered as a possible place. You can also search by name.
-4. You open a photo and choose which place to recommend. This works for photos left out of sharing too. The API saves a numeric fingerprint of the background, with the people it detects blurred out, to help match later photos.
+4. You open a photo and choose which place to recommend. This works for photos left out of sharing too. The API saves a numeric fingerprint of the background, with the people it detects blurred out, to help match later photos. It skips this when people fill more than half the photo.
 5. Someone nearby presses **Find places near me** and sees the place's name, type, map location, distance and website. They never see the photo, album, date, or how many people recommended it. Their position is rounded to about 1 km before it's sent, and isn't stored.
 
 Suggestions disappear when you stop recommending a place or delete the photo, unless someone else recommends it too.
