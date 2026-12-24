@@ -1,21 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, OnInit } from '@angular/core';
+import { Component, computed, HostListener, inject, OnInit, signal } from '@angular/core';
 
-type Mood = 'calm' | 'awe' | 'playful' | 'reflective' | 'textured' | 'surreal';
-type PhotoType = 'nature' | 'art' | 'architecture' | 'detail';
+import { Album, PlaceLookup, SharedAlbum } from './album';
+import { describeReasons, Mood, PhotoItem } from './models';
+import { NearbyPlaces } from './nearby-places';
+import { PhotoPlaces } from './photo-places';
+import { ShareDialog } from './share-dialog';
+
 type Theme = 'light' | 'dark';
-
-interface PhotoItem {
-  id: number;
-  title: string;
-  src: string;
-  location: string;
-  date: string;
-  type: PhotoType;
-  moods: Mood[];
-  colors: string[];
-  aiCaption: string;
-}
+/** What the gallery is showing right now. */
+type View = 'samples' | 'album' | 'shared' | 'loading' | 'link-closed';
 
 interface MoodOption {
   id: Mood | 'all';
@@ -25,7 +19,7 @@ interface MoodOption {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule],
+  imports: [CommonModule, NearbyPlaces, PhotoPlaces, ShareDialog],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -40,7 +34,7 @@ export class App implements OnInit {
     { id: 'surreal', label: 'Surreal', note: 'Dreamlike fragments' },
   ];
 
-  protected readonly photos: PhotoItem[] = [
+  private readonly samples: PhotoItem[] = [
     {
       id: 1,
       title: 'Mist over the fern trail',
@@ -109,6 +103,42 @@ export class App implements OnInit {
     },
   ];
 
+  protected readonly album = inject(Album);
+  protected readonly describeReasons = describeReasons;
+
+  protected readonly shared = signal<SharedAlbum | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly linkClosed = signal('');
+  protected readonly albumError = signal('');
+  protected readonly sharing = signal(false);
+
+  protected readonly findPlaces = signal(false);
+  protected readonly progress = signal<{ done: number; total: number } | null>(null);
+  protected readonly uploadErrors = signal<string[]>([]);
+  protected readonly notice = signal('');
+  protected readonly confirmingDelete = signal(false);
+  protected readonly deleting = signal(false);
+
+  protected readonly view = computed<View>(() => {
+    if (this.loading()) return 'loading';
+    if (this.linkClosed()) return 'link-closed';
+    if (this.shared()) return 'shared';
+    return this.album.photos().length ? 'album' : 'samples';
+  });
+
+  protected readonly photos = computed<PhotoItem[]>(() => {
+    switch (this.view()) {
+      case 'shared':
+        return this.shared()!.photos;
+      case 'album':
+        return this.album.photos();
+      case 'samples':
+        return this.samples;
+      default:
+        return [];
+    }
+  });
+
   protected selectedMood: Mood | 'all' = 'all';
   protected selectedPhoto: PhotoItem | null = null;
   protected theme: Theme = 'light';
@@ -116,14 +146,15 @@ export class App implements OnInit {
   ngOnInit(): void {
     this.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     this.applyTheme();
+    void this.openFromAddress();
   }
 
   protected get filteredPhotos(): PhotoItem[] {
     if (this.selectedMood === 'all') {
-      return this.photos;
+      return this.photos();
     }
 
-    return this.photos.filter((photo) => photo.moods.includes(this.selectedMood as Mood));
+    return this.photos().filter((photo) => photo.moods.includes(this.selectedMood as Mood));
   }
 
   protected get moodStory(): string {
@@ -133,10 +164,10 @@ export class App implements OnInit {
 
   protected countForMood(mood: Mood | 'all'): number {
     if (mood === 'all') {
-      return this.photos.length;
+      return this.photos().length;
     }
 
-    return this.photos.filter((photo) => photo.moods.includes(mood)).length;
+    return this.photos().filter((photo) => photo.moods.includes(mood)).length;
   }
 
   protected selectMood(mood: Mood | 'all'): void {
@@ -146,6 +177,7 @@ export class App implements OnInit {
 
   protected openPhoto(photo: PhotoItem): void {
     this.selectedPhoto = photo;
+    this.confirmingDelete.set(false);
   }
 
   protected closePhoto(): void {
@@ -157,6 +189,99 @@ export class App implements OnInit {
     this.applyTheme();
   }
 
+  protected async addPhotos(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length || this.progress()) {
+      return;
+    }
+
+    this.uploadErrors.set([]);
+    this.notice.set('');
+    this.selectMood('all');
+    const lookups: PlaceLookup[] = [];
+    for (const [index, file] of files.entries()) {
+      this.progress.set({ done: index, total: files.length });
+      try {
+        lookups.push(await this.album.upload(file, this.findPlaces()));
+      } catch (error) {
+        this.uploadErrors.update((errors) => [...errors, `${file.name}: ${(error as Error).message}`]);
+      }
+    }
+    this.progress.set(null);
+    this.notice.set(describeLookups(lookups));
+  }
+
+  protected async deletePhoto(photo: PhotoItem): Promise<void> {
+    this.deleting.set(true);
+    try {
+      const copiesRemoved = await this.album.deletePhoto(photo.id);
+      this.notice.set(
+        copiesRemoved
+          ? 'Photo deleted.'
+          : 'Photo deleted. BasePic hasn’t confirmed deleting the shared copy yet, so this will be retried.',
+      );
+    } catch (error) {
+      this.notice.set((error as Error).message);
+    } finally {
+      this.deleting.set(false);
+      this.closePhoto();
+    }
+  }
+
+  @HostListener('window:hashchange')
+  protected onAddressChange(): void {
+    if (this.sharedSlug()) {
+      void this.openFromAddress();
+    }
+  }
+
+  /** In a shared album, page anchors would replace the share address, so move focus instead. */
+  protected goToMain(event: Event, main: HTMLElement): void {
+    if (this.sharedSlug()) {
+      event.preventDefault();
+      main.focus();
+      main.scrollIntoView();
+    }
+  }
+
+  protected leaveShared(): void {
+    history.replaceState(null, '', location.pathname + location.search);
+    this.shared.set(null);
+    this.linkClosed.set('');
+    this.selectMood('all');
+    void this.openFromAddress();
+  }
+
+  protected async openFromAddress(): Promise<void> {
+    const slug = this.sharedSlug();
+    if (!slug && !(this.album.enabled && this.album.exists)) {
+      return;
+    }
+
+    this.albumError.set('');
+    this.linkClosed.set('');
+    this.loading.set(true);
+    try {
+      if (slug) {
+        const album = await this.album.openShared(slug);
+        this.selectMood(album.mood);
+        this.shared.set(album);
+      } else {
+        await this.album.load();
+      }
+    } catch (error) {
+      (slug ? this.linkClosed : this.albumError).set((error as Error).message);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  private sharedSlug(): string {
+    return this.album.enabled && location.hash.startsWith('#share=') ? location.hash.slice(7) : '';
+  }
+
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     this.closePhoto();
@@ -165,4 +290,18 @@ export class App implements OnInit {
   private applyTheme(): void {
     document.documentElement.dataset['theme'] = this.theme;
   }
+}
+
+function describeLookups(lookups: PlaceLookup[]): string {
+  const searched = lookups.filter((lookup) => lookup !== 'off').length;
+  if (!searched) {
+    return '';
+  }
+  const found = lookups.filter((lookup) => lookup === 'found').length;
+  if (found) {
+    return `Found public places for ${found} of ${searched} photo${searched === 1 ? '' : 's'}. Open a photo to recommend one.`;
+  }
+  return lookups.includes('unavailable')
+    ? 'The place finder isn’t available right now. You can open a photo and search for its place later.'
+    : 'No public places were found from these photos. Open a photo to search for its place by name.';
 }

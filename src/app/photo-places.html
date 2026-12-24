@@ -1,0 +1,39 @@
+<section aria-labelledby="recommend-title" data-testid="section-photo-places">
+  <h3 id="recommend-title">Recommend a place</h3>
+  <p>If this photo shows a place others would enjoy, recommend it. People nearby see the place’s name and map location, never your photo or album.</p>
+
+  @if (places().length) {
+    <ul class="matches">
+      @for (place of places(); track place.id) {
+        <li>
+          <span><strong>{{ place.name }}</strong><small>{{ place.kind }}{{ place.recommended ? ' · Recommended by you' : '' }}</small></span>
+          <button type="button" class="button" [disabled]="busy()" (click)="setRecommended(place, !place.recommended)" [attr.aria-label]="(place.recommended ? 'Stop recommending ' : 'Recommend ') + place.name" [attr.data-testid]="'button-recommend-' + place.id">{{ place.recommended ? 'Stop' : 'Recommend' }}</button>
+        </li>
+      }
+    </ul>
+  }
+
+  <form (submit)="search($event, name.value)">
+    <label for="place-name">Find a place by name</label>
+    <div class="row">
+      <input #name id="place-name" type="search" maxlength="100" autocomplete="off" placeholder="Museum, park, library" data-testid="input-place-name" />
+      <button type="submit" class="button" [disabled]="busy()" data-testid="button-search-place">{{ searching() ? 'Searching…' : 'Search' }}</button>
+    </div>
+  </form>
+
+  @if (results(); as found) {
+    @if (found.length) {
+      <ul class="matches" data-testid="list-place-results">
+        @for (place of found; track place.id) {
+          <li>
+            <span><strong>{{ place.name }}</strong><small>{{ place.kind }}</small></span>
+            <button type="button" class="button" [disabled]="busy()" (click)="setRecommended(place, true)" [attr.aria-label]="'Recommend ' + place.name">Recommend</button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>No public place found with that name. Try its full name.</p>
+    }
+  }
+  <p aria-live="polite" data-testid="text-place-message">{{ message() }}</p>
+</section>

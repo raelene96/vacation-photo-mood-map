@@ -1,0 +1,15 @@
+# PostgreSQL with pgvector for local development.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: moodmap
+      POSTGRES_PASSWORD: moodmap
+      POSTGRES_DB: moodmap
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - moodmap-db:/var/lib/postgresql/data
+
+volumes:
+  moodmap-db:
