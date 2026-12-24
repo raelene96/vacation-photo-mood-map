@@ -140,6 +140,84 @@ h3 {
   color: var(--color-text-muted);
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.action:hover {
+  border-color: var(--color-primary);
+}
+
+.action--primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+}
+
+.action--primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.action--busy,
+.action:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.action input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.action:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.messages p {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.messages progress {
+  width: min(100%, 20rem);
+  margin-top: var(--space-4);
+  accent-color: var(--color-primary);
+}
+
+.text-button {
+  background: none;
+  text-decoration: underline;
+}
+
+.shell:focus {
+  outline: none;
+}
+
+.empty {
+  color: var(--color-text-muted);
+}
+
 .trip-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
@@ -383,6 +461,10 @@ dt {
 dd {
   margin: 0;
   text-transform: capitalize;
+}
+
+dd.plain {
+  text-transform: none;
 }
 
 @media (max-width: 860px) {

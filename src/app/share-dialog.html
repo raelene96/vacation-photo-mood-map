@@ -1,0 +1,89 @@
+<dialog #dialog (close)="closed.emit()" aria-labelledby="share-title" data-testid="dialog-share">
+  <header>
+    <h2 id="share-title">Share this album</h2>
+    <button class="quiet" type="button" (click)="close()" data-testid="button-close-share">Close</button>
+  </header>
+
+  @if (album.shares().length) {
+    <section aria-labelledby="links-title">
+      <h3 id="links-title">Active links</h3>
+      @for (share of album.shares(); track share.slug) {
+        <div class="link-row" data-testid="row-share-link">
+          <div>
+            <input type="text" readonly [value]="linkFor(share)" aria-label="Share link" data-testid="input-share-link" />
+            <p>{{ share.photos }} photo{{ share.photos === 1 ? '' : 's' }}, until {{ formatDate(share.expires_at) }}</p>
+          </div>
+          <button class="quiet" type="button" (click)="copy(share)" data-testid="button-copy-link">Copy</button>
+          <button class="quiet" type="button" [disabled]="busy()" (click)="stop(share)" data-testid="button-stop-sharing">Stop sharing</button>
+        </div>
+      }
+      @if (isLocal) {
+        <p>These links only open on this computer until the app is hosted.</p>
+      }
+    </section>
+  }
+
+  <section aria-labelledby="clear-title">
+    <h3 id="clear-title">Ready to share ({{ chosen().length }})</h3>
+    @if (clear().length) {
+      <p>The privacy check can miss things. Look at each photo and untick any you want to keep private.</p>
+      <ul>
+        @for (photo of clear(); track photo.id) {
+          <li>
+            <label>
+              <img [src]="photo.src" [alt]="photo.title" width="240" height="180" />
+              <span>
+                <input type="checkbox" [checked]="!unticked().has(photo.id)" [disabled]="busy()" (change)="toggle(photo)" [attr.data-testid]="'checkbox-share-' + photo.id" />
+                {{ photo.title }}
+              </span>
+            </label>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p data-testid="text-nothing-clear">None of your photos passed the privacy check, so there is nothing to share yet.</p>
+    }
+  </section>
+
+  @if (leftOut().length) {
+    <section aria-labelledby="left-out-title">
+      <h3 id="left-out-title">Left out ({{ leftOut().length }})</h3>
+      <ul>
+        @for (photo of leftOut(); track photo.id) {
+          <li class="left-out" data-testid="item-left-out">
+            <img [src]="photo.src" [alt]="photo.title" width="240" height="180" />
+            <span>{{ describeReasons(photo.reasons ?? []) }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  <footer>
+    <div class="messages" aria-live="polite">
+      @if (error()) {
+        <p class="error" data-testid="text-share-error">{{ error() }}</p>
+      } @else if (status()) {
+        <p class="status" data-testid="text-share-status">{{ status() }}</p>
+      } @else if (chosen().length > maxShared) {
+        <p>A link can hold up to {{ maxShared }} photos. Untick {{ chosen().length - maxShared }} to continue.</p>
+      } @else {
+        <p>
+          Anyone with the link can see these photos. It opens on {{ opensOn() === 'all' ? 'all memories' : opensOn() + ' memories' }}.
+          Copies are hosted by BasePic.
+        </p>
+      }
+    </div>
+    <label class="expiry">
+      Link lasts
+      <select [value]="days()" (change)="days.set(+$any($event.target).value)" [disabled]="busy()" data-testid="select-expiry">
+        @for (option of expiryOptions; track option.days) {
+          <option [value]="option.days" [selected]="option.days === days()">{{ option.label }}</option>
+        }
+      </select>
+    </label>
+    <button class="primary" type="button" [disabled]="busy() || !chosen().length || chosen().length > maxShared" (click)="create()" data-testid="button-create-link">
+      {{ busy() ? 'Working…' : 'Create link' }}
+    </button>
+  </footer>
+</dialog>
