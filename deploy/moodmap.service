@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=@USER@
 WorkingDirectory=@DIR@/backend
-ExecStart=@DIR@/backend/.venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8000
+ExecStart=@DIR@/backend/.venv/bin/uvicorn app.server:app --host 127.0.0.1 --port 8000 --env-file .env
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
