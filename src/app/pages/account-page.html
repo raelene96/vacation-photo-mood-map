@@ -1,0 +1,86 @@
+@if (session.user(); as user) {
+  <section class="page" aria-labelledby="account-heading">
+    <div>
+      <p class="label">{{ kind() }}</p>
+      <h1 id="account-heading">Your account</h1>
+      <p class="muted">{{ user.email ?? user.wallet_name + ' wallet ' + user.wallet?.slice(0, 4) + '…' + user.wallet?.slice(-4) }}</p>
+    </div>
+
+    @if (user.role !== 'admin') {
+      <section class="box" data-tour="icon">
+        <h2>{{ user.role === 'craft' ? 'Icon or logo' : 'Icon' }}</h2>
+        <app-notes [work]="work" />
+        <div class="cluster">
+          <img class="avatar avatar--large" [src]="preview()?.src ?? session.icon()" [alt]="preview() ? 'Preview of your new icon' : 'Your current icon'" data-testid="img-icon" />
+          <div class="stack">
+            @if (preview()) {
+              <p>This is how it will look.</p>
+              <div class="cluster">
+                <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="saveIcon()" data-testid="button-save-icon">Save icon</button>
+                <button type="button" class="btn" (click)="clearPreview()">Cancel</button>
+              </div>
+            } @else {
+              <label class="field">Choose an image <input type="file" accept="image/jpeg,image/png,image/webp" (change)="choose($event)" data-testid="input-icon" /></label>
+              @if (user.icon) {
+                <button type="button" class="link" [disabled]="work.busy()" (click)="resetIcon()" data-testid="button-reset-icon">Use the default icon</button>
+              }
+            }
+          </div>
+        </div>
+        @if (user.role === 'nft') {
+          <button type="button" class="btn" [disabled]="work.busy()" (click)="loadNfts()" data-testid="button-load-nfts">Pick from my NFTs</button>
+          @if (nfts(); as list) {
+            <ul class="cards nfts">
+              @for (nft of list; track nft.id) {
+                <li><button type="button" class="box" (click)="chooseNft(nft)" data-testid="button-nft"><img [src]="nft.image" alt="" loading="lazy" />{{ nft.name }}</button></li>
+              } @empty {
+                <li class="muted">No image NFTs were found in this wallet.</li>
+              }
+            </ul>
+          }
+        }
+        <div class="cluster">
+          <button type="button" class="btn" (click)="setPet(!user.pet?.hidden)" [disabled]="work.busy()" data-testid="button-toggle-pet">{{ user.pet?.hidden ? 'Show my pet' : 'Hide my pet' }}</button>
+          <button type="button" class="btn" (click)="setPet(false, false)" [disabled]="work.busy()" data-testid="button-restart-tour">Take the pet’s tour again</button>
+        </div>
+      </section>
+    }
+
+    <section class="box">
+      <h2>Sign-in and security</h2>
+      <app-notes [work]="security" />
+      @if (user.email) {
+        @if (!user.email_verified && user.role !== 'admin') {
+          <div class="cluster">
+            <p>Your email isn’t confirmed yet.</p>
+            <button type="button" class="btn" [disabled]="security.busy()" (click)="resend()" data-testid="button-resend">Send the link again</button>
+          </div>
+        }
+        <form class="fields" (submit)="changePassword($event)">
+          <input type="email" autocomplete="username" [value]="user.email" hidden />
+          <label class="field">Current password <input name="current" type="password" autocomplete="current-password" required data-testid="input-current-password" /></label>
+          <label class="field">New password <input name="new" type="password" autocomplete="new-password" required [minLength]="user.role === 'admin' ? 14 : 10" data-testid="input-changed-password" /></label>
+          <button class="btn" [disabled]="security.busy()" data-testid="button-change-password">Change password</button>
+        </form>
+      }
+      <div class="cluster">
+        <button type="button" class="btn btn--primary" (click)="leave()" data-testid="button-sign-out">Sign out</button>
+        @if (user.role !== 'admin' && !closing()) {
+          <button type="button" class="link" (click)="closing.set(true)" data-testid="button-close-my-account">Close my account</button>
+        }
+      </div>
+      @if (closing()) {
+        <form class="stack" (submit)="closeAccount($event)">
+          <p>This deletes your photos, links and lists. Open orders and payments have to finish first.</p>
+          @if (user.email) {
+            <label class="field">Password <input name="password" type="password" autocomplete="current-password" required data-testid="input-close-password" /></label>
+          }
+          <div class="cluster">
+            <button class="btn btn--primary" [disabled]="security.busy()" data-testid="button-confirm-close">Delete my account</button>
+            <button type="button" class="btn" (click)="closing.set(false)">Keep it</button>
+          </div>
+        </form>
+      }
+    </section>
+  </section>
+}

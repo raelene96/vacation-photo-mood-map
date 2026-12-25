@@ -1,6 +1,6 @@
-import { Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 
-import { API_URL } from './config';
+import { Api, ApiError } from './api';
 import { Mood, NearbyPlace, PhotoItem, PhotoType, PlaceMatch, PrivacyReason, ShareLink } from './models';
 
 interface ApiPhoto {
@@ -19,47 +19,92 @@ interface ApiPhoto {
 /** 'unavailable' means the place finder didn't answer. The photo is still added. */
 export type PlaceLookup = 'off' | 'found' | 'none' | 'no_location' | 'unavailable';
 
+export interface SocialPage {
+  id: string;
+  platform: string;
+  url: string;
+  title: string;
+  description: string;
+  image: string | null;
+  reels: number;
+  status?: 'loading' | 'ready' | 'limited';
+  note?: string;
+}
+
+export interface Product {
+  id: string;
+  title: string;
+  description: string;
+  price_cents: number;
+  shipping_cents: number;
+  stock: number;
+  listed: boolean;
+  image: string;
+}
+
+export interface ShopCard {
+  slug: string;
+  business_name: string;
+  address: string;
+  social_url: string;
+  owner_name: string;
+  email: string;
+  phone: string;
+  products: Product[];
+  can_buy: boolean;
+  test_mode: boolean;
+}
+
+/** What a shared album says about its owner. Names and contact details never appear, except a shop's own. */
+export interface AlbumOwner {
+  role: 'nft' | 'craft' | 'influencer' | 'regular';
+  icon: string | null;
+  socials: SocialPage[];
+  reels: boolean;
+  shop: ShopCard | null;
+}
+
 interface ApiSharedAlbum {
+  owner: AlbumOwner;
   mood: Mood | 'all';
   expires_at: string;
   photos: Omit<ApiPhoto, 'id' | 'created_at' | 'reasons' | 'places'>[];
 }
 
 export interface SharedAlbum {
+  slug: string;
+  owner: AlbumOwner;
   mood: Mood | 'all';
   expiresAt: string;
   photos: PhotoItem[];
 }
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
-
-const TOKEN_KEY = 'moodmap-album';
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 /** Talks to the API and holds the album that belongs to this browser. */
 @Injectable({ providedIn: 'root' })
 export class Album {
-  readonly enabled = API_URL !== '';
+  private readonly api = inject(Api);
+
+  readonly enabled = this.api.enabled;
   readonly photos = signal<PhotoItem[]>([]);
   readonly shares = signal<ShareLink[]>([]);
 
-  private token = readToken();
+  /** True once a signed-in account or an anonymous key owns this album. */
+  private owned = false;
 
-  get exists(): boolean {
-    return this.token !== '';
+  get loaded(): boolean {
+    return this.owned;
+  }
+
+  /** Forgets everything, for example after signing out. */
+  clear(): void {
+    this.owned = false;
+    this.photos.set([]);
+    this.shares.set([]);
   }
 
   async load(): Promise<void> {
-    if (!this.token) {
-      return;
-    }
     try {
       const [photos, shares] = await Promise.all([
         this.request<ApiPhoto[]>('GET', '/api/photos'),
@@ -67,17 +112,18 @@ export class Album {
       ]);
       this.photos.set(photos.map(toPhotoItem));
       this.shares.set(shares);
+      this.owned = true;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        this.setToken('');
+        this.api.setAlbumKey('');
       }
       throw error;
     }
   }
 
   async upload(file: File, findPlaces: boolean): Promise<PlaceLookup> {
-    if (!this.token) {
-      this.setToken((await this.request<{ token: string }>('POST', '/api/workspaces')).token);
+    if (!this.owned && !this.api.hasAlbumKey) {
+      this.api.setAlbumKey((await this.request<{ token: string }>('POST', '/api/workspaces')).token);
     }
     const form = new FormData();
     form.append('image', file);
@@ -104,8 +150,8 @@ export class Album {
   }
 
   /** Sends a position rounded to about 1 km. Exact distances are worked out in the browser. */
-  nearbyPlaces(lat: number, lon: number): Promise<NearbyPlace[]> {
-    return this.request('POST', '/api/places/nearby', { lat: +lat.toFixed(2), lon: +lon.toFixed(2) });
+  nearbyPlaces(lat: number, lon: number, explore = false): Promise<NearbyPlace[]> {
+    return this.request('POST', '/api/places/nearby', { lat: +lat.toFixed(2), lon: +lon.toFixed(2), explore });
   }
 
   /** Resolves to false when BasePic hasn't confirmed removing a shared copy yet. */
@@ -135,6 +181,8 @@ export class Album {
   async openShared(slug: string): Promise<SharedAlbum> {
     const album = await this.request<ApiSharedAlbum>('GET', `/api/shared/${encodeURIComponent(slug)}`);
     return {
+      slug,
+      owner: album.owner,
       mood: album.mood,
       expiresAt: formatDate(album.expires_at),
       photos: album.photos.map((photo, index) => ({
@@ -147,46 +195,8 @@ export class Album {
     };
   }
 
-  private async request<T>(method: string, path: string, body?: FormData | object): Promise<T> {
-    const headers: Record<string, string> = {};
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
-    }
-    if (body && !(body instanceof FormData)) {
-      headers['Content-Type'] = 'application/json';
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(API_URL + path, {
-        method,
-        headers,
-        body: body && !(body instanceof FormData) ? JSON.stringify(body) : (body as FormData | undefined),
-      });
-    } catch {
-      throw new ApiError('The photo service can’t be reached right now.', 0);
-    }
-    if (!response.ok) {
-      const detail = (await response.json().catch(() => null))?.detail;
-      throw new ApiError(
-        typeof detail === 'string' ? detail : 'Something went wrong. Please try again.',
-        response.status,
-      );
-    }
-    return response.json() as Promise<T>;
-  }
-
-  private setToken(token: string): void {
-    this.token = token;
-    try {
-      if (token) {
-        localStorage.setItem(TOKEN_KEY, token);
-      } else {
-        localStorage.removeItem(TOKEN_KEY);
-      }
-    } catch {
-      // Storage is blocked, so the album lasts until this tab closes.
-    }
+  private request<T>(method: string, path: string, body?: FormData | object): Promise<T> {
+    return this.api.request(method, path, body);
   }
 }
 
@@ -201,12 +211,4 @@ function toPhotoItem(photo: ApiPhoto): PhotoItem {
     location: 'Your photo',
     date: `Added ${formatDate(photo.created_at)}`,
   };
-}
-
-function readToken(): string {
-  try {
-    return localStorage.getItem(TOKEN_KEY) ?? '';
-  } catch {
-    return '';
-  }
 }

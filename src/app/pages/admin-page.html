@@ -1,0 +1,146 @@
+<section class="page" aria-labelledby="admin-title">
+  <div>
+    <p class="label">Admin</p>
+    <h1 id="admin-title">Manage the site</h1>
+  </div>
+
+  <section class="box">
+    <h2>Find and delete</h2>
+    <form class="fields" (submit)="find($event)">
+      <label class="field">Look in
+        <select name="kind" data-testid="select-admin-kind">
+          @for (option of kinds; track option.id) { <option [value]="option.id" [selected]="option.id === kind()">{{ option.label }}</option> }
+        </select>
+      </label>
+      <label class="field">Search for <input name="q" type="search" maxlength="100" data-testid="input-admin-search" /></label>
+      <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-admin-search">Search</button>
+    </form>
+    <app-notes [work]="work" />
+    @if (found(); as list) {
+      <div class="split">
+        <p class="muted" data-testid="text-admin-total">{{ list.total }} found{{ list.total > 100 ? ', showing the newest 100' : '' }}</p>
+        @if (kind() === 'recommendations' && list.total) {
+          @if (confirming() === 'all') {
+            <span class="cluster">
+              <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="removeAllRecommendations()" data-testid="button-confirm-delete-all">Delete every recommendation</button>
+              <button type="button" class="link" (click)="confirming.set('')">Keep them</button>
+            </span>
+          } @else {
+            <button type="button" class="btn" (click)="confirming.set('all')" data-testid="button-delete-all">Delete all recommendations</button>
+          }
+        }
+      </div>
+      <ul class="rows">
+        @for (row of list.rows; track row.id) {
+          <li class="split" data-testid="row-admin">
+            <span><strong>{{ row.title }}</strong><br /><span class="muted">{{ row.detail }}{{ row.created_at ? ', ' + date(row.created_at) : '' }}</span></span>
+            @if (confirming() === row.id) {
+              <span class="cluster">
+                @if (kind() === 'orders') {
+                  <button type="button" class="btn" [disabled]="work.busy()" (click)="refund(row)" data-testid="button-admin-refund">Refund</button>
+                }
+                <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="remove(row)" data-testid="button-admin-confirm">Delete for good</button>
+                <button type="button" class="link" (click)="confirming.set('')">Keep</button>
+              </span>
+            } @else {
+              <button type="button" class="link" (click)="confirming.set(row.id)" data-testid="button-admin-delete">{{ kind() === 'orders' ? 'Refund or delete' : 'Delete' }}</button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <app-notes [work]="settingsWork" />
+
+  <section class="box">
+    <h2>Refund requests</h2>
+    <ul class="rows">
+      @for (ticket of tickets(); track ticket.id) {
+        <li class="stack" data-testid="row-admin-ticket">
+          <p><strong>#{{ ticket.number }} {{ ticket.title }}</strong>, {{ dollars(ticket.cents) }}, {{ ticket.shop }} ({{ ticket.shop_email }})<br /><span class="muted">{{ ticket.reason }}</span></p>
+          @if (ticket.status === 'open') {
+            <form class="stack" (submit)="decide($event, ticket)">
+              <label class="field">Reply <input name="reply" maxlength="1000" /></label>
+              <div class="cluster">
+                <button class="btn btn--primary" value="yes" [disabled]="settingsWork.busy()">Refund customer</button>
+                <button class="btn" value="no" [disabled]="settingsWork.busy()">Decline</button>
+              </div>
+            </form>
+          } @else {
+            <p class="muted">{{ ticket.status }} by the {{ ticket.decided_by }}{{ ticket.reply ? ': ' + ticket.reply : '' }}</p>
+          }
+        </li>
+      } @empty {
+        <li class="muted">No refund requests.</li>
+      }
+    </ul>
+  </section>
+
+  @if (settings(); as site) {
+    <details class="fold">
+      <summary data-testid="button-settings">Services and keys</summary>
+      <div>
+        @if (!site.can_save) {
+          <p class="message message--error" data-testid="text-no-secret-key">Set SECRET_KEY in backend/.env and restart before saving keys here.</p>
+        }
+        @for (setting of site.settings; track setting.key) {
+          <form class="fields" (submit)="save($event, setting)" autocomplete="off">
+            <label class="field">{{ setting.label }}{{ setting.secret && setting.saved ? ' (saved)' : '' }}
+              @if (setting.choices.length) {
+                <select name="value" [attr.data-testid]="'input-setting-' + setting.key">
+                  @for (choice of setting.choices; track choice) { <option [value]="choice" [selected]="choice === setting.value">{{ choice }}</option> }
+                </select>
+              } @else {
+                <input name="value" [type]="setting.secret ? 'password' : 'text'" [value]="setting.value" autocomplete="off" maxlength="500" [attr.data-testid]="'input-setting-' + setting.key" />
+              }
+              <small>{{ setting.help }}</small>
+            </label>
+            <div class="cluster">
+              <button class="btn" [disabled]="settingsWork.busy() || !site.can_save" [attr.data-testid]="'button-setting-' + setting.key">Save</button>
+              @if (setting.saved) { <button type="button" class="link" [disabled]="settingsWork.busy()" (click)="store(setting, '')">Clear</button> }
+            </div>
+          </form>
+        }
+        <button type="button" class="btn" [disabled]="settingsWork.busy() || !site.email_ready" (click)="testEmail()" data-testid="button-test-email">Send me a test email</button>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary data-testid="button-extras">Default icon and sustainable list</summary>
+      <div>
+        <form class="fields" (submit)="setDefaultIcon($event)">
+          <label class="field">Default round icon <input name="image" type="file" required accept="image/jpeg,image/png,image/webp" data-testid="input-default-icon" /><small>Used for accounts without their own icon, and for their pets.</small></label>
+          <button class="btn" [disabled]="settingsWork.busy()">Save icon</button>
+        </form>
+        <h3>Add to the sustainable list</h3>
+        <form class="fields" (submit)="addEco($event)">
+          <label class="field">Type
+            <select name="kind"><option value="material">Eco material</option><option value="service">Free service</option><option value="transit">Free transportation</option></select>
+          </label>
+          <label class="field">Name <input name="name" required maxlength="120" /></label>
+          <label class="field">Details <input name="detail" required maxlength="300" /></label>
+          <label class="field">Link <input name="url" type="url" required placeholder="https://" /></label>
+          <label class="field">States <input name="states" placeholder="CA, NV" /><small>Leave empty for the whole U.S.</small></label>
+          <button class="btn" [disabled]="settingsWork.busy()">Add</button>
+        </form>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary data-testid="button-activity">Scheduled jobs and activity</summary>
+      <div>
+        <ul class="rows">
+          @for (job of site.jobs; track job.name) {
+            <li><strong>{{ job.name }}</strong>&ngsp;<span class="muted">{{ job.ok ? 'ran' : 'failed' }} {{ date(job.ran_at) }}: {{ job.result }}</span></li>
+          }
+        </ul>
+        <ul class="rows">
+          @for (entry of site.log; track $index) {
+            <li class="muted">{{ date(entry.created_at) }}: {{ entry.action }}, {{ entry.target }}</li>
+          }
+        </ul>
+      </div>
+    </details>
+  }
+</section>

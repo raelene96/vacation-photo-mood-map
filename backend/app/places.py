@@ -67,8 +67,8 @@ class Wikidata:
         self._cache: dict[tuple[float, float], list[Place]] = {}
         self._lock = threading.Lock()  # one request at a time keeps us within Wikidata's limits
 
-    def near(self, lat: float, lon: float) -> list[Place]:
-        """Public places close to a photo, nearest first."""
+    def near(self, lat: float, lon: float, within: float = NEAR_PHOTO_KM, most: int = MAX_RESULTS) -> list[Place]:
+        """Public places close to a photo or a traveller, nearest first."""
         cell = (round(lat, 2), round(lon, 2))
         with self._lock:
             if cell not in self._cache:
@@ -81,7 +81,7 @@ class Wikidata:
                 self._cache[cell] = self._query(around)
             places = self._cache[cell]
         ranked = sorted((distance_km(lat, lon, p.lat, p.lon), p.name, p) for p in places)
-        return [place for km, _, place in ranked if km <= NEAR_PHOTO_KM][:MAX_RESULTS]
+        return [place for km, _, place in ranked if km <= within][:most]
 
     def search(self, name: str) -> list[Place]:
         """Public places by name, in Wikidata's order of relevance."""

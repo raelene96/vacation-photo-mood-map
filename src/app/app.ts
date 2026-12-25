@@ -2,14 +2,45 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, HostListener, inject, OnInit, signal } from '@angular/core';
 
 import { Album, PlaceLookup, SharedAlbum } from './album';
+import { AccountDialog } from './account-dialog';
+import { Api } from './api';
+import { LinksMenu } from './links-menu';
 import { describeReasons, Mood, PhotoItem } from './models';
 import { NearbyPlaces } from './nearby-places';
+import { Notes } from './notes';
+import { AccountPage } from './pages/account-page';
+import { AdminPage } from './pages/admin-page';
+import { LifePage } from './pages/life-page';
+import { ShopManage } from './pages/shop-manage';
+import { ShopPage } from './pages/shop-page';
+import { SocialsPage } from './pages/socials-page';
+import { TasksPage } from './pages/tasks-page';
+import { TermsPage } from './pages/terms-page';
+import { Pet } from './pet';
 import { PhotoPlaces } from './photo-places';
+import { ProductList } from './product-list';
+import { Purchases } from './purchases';
+import { Reels } from './reels';
+import { Role, Session, User } from './session';
 import { ShareDialog } from './share-dialog';
+import { ShopContact } from './shop-contact';
+import { Work } from './ui';
 
 type Theme = 'light' | 'dark';
 /** What the gallery is showing right now. */
 type View = 'samples' | 'album' | 'shared' | 'loading' | 'link-closed';
+
+/** The page each kind of account starts from. */
+const HOME: Record<Role, { page: string; label: string }> = {
+  nft: { page: 'tasks', label: 'Tasks' },
+  craft: { page: 'shop', label: 'My shop' },
+  influencer: { page: 'socials', label: 'Socials' },
+  regular: { page: 'lists', label: 'My lists' },
+  admin: { page: 'admin', label: 'Admin' },
+};
+
+/** Pages only one kind of account can open. */
+const OWNED: Record<string, Role> = { tasks: 'nft', shop: 'craft', socials: 'influencer', lists: 'regular', admin: 'admin' };
 
 interface MoodOption {
   id: Mood | 'all';
@@ -19,7 +50,28 @@ interface MoodOption {
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, NearbyPlaces, PhotoPlaces, ShareDialog],
+  imports: [
+    AccountDialog,
+    AccountPage,
+    AdminPage,
+    CommonModule,
+    LifePage,
+    LinksMenu,
+    NearbyPlaces,
+    Notes,
+    Pet,
+    PhotoPlaces,
+    ProductList,
+    Purchases,
+    Reels,
+    ShareDialog,
+    ShopContact,
+    ShopManage,
+    ShopPage,
+    SocialsPage,
+    TasksPage,
+    TermsPage,
+  ],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
@@ -103,7 +155,9 @@ export class App implements OnInit {
     },
   ];
 
+  protected readonly api = inject(Api);
   protected readonly album = inject(Album);
+  protected readonly session = inject(Session);
   protected readonly describeReasons = describeReasons;
 
   protected readonly shared = signal<SharedAlbum | null>(null);
@@ -118,6 +172,35 @@ export class App implements OnInit {
   protected readonly notice = signal('');
   protected readonly confirmingDelete = signal(false);
   protected readonly deleting = signal(false);
+
+  protected readonly signingIn = signal(false);
+  protected readonly resetToken = signal('');
+  protected readonly emailCheck = new Work();
+  /** The address after the #, such as "tasks" or "shop=clay-and-co". */
+  private readonly address = signal('');
+
+  protected readonly home = computed(() => HOME[this.session.user()?.role ?? 'regular']);
+
+  /** What to show instead of the gallery. */
+  protected readonly page = computed(() => {
+    const [name] = this.address().split('=');
+    if (name === 'terms') {
+      return 'terms';
+    }
+    if (!this.api.enabled) {
+      return '';
+    }
+    if (name !== this.address()) {
+      return name === 'shop' ? 'public-shop' : name === 'sold' ? 'sold' : '';
+    }
+    if (name !== 'account' && !(name in OWNED)) {
+      return '';
+    }
+    const role = this.session.user()?.role;
+    return role && (name === 'account' || OWNED[name] === role) ? name : 'closed';
+  });
+  protected readonly shopSlug = computed(() => this.address().split('=')[1]?.split('&')[0] ?? '');
+  protected readonly orderId = computed(() => /&order=([\w-]+)/.exec(this.address())?.[1] ?? '');
 
   protected readonly view = computed<View>(() => {
     if (this.loading()) return 'loading';
@@ -146,7 +229,24 @@ export class App implements OnInit {
   ngOnInit(): void {
     this.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     this.applyTheme();
-    void this.openFromAddress();
+    void this.start();
+  }
+
+  private async start(): Promise<void> {
+    await this.session.load();
+    await this.route();
+  }
+
+  protected onEntered(user: User): void {
+    this.selectMood('all');
+    if (this.page() === '' && !this.shared() && user.role !== 'regular') {
+      location.hash = HOME[user.role].page;
+    }
+  }
+
+  protected closeAccount(): void {
+    this.signingIn.set(false);
+    this.resetToken.set('');
   }
 
   protected get filteredPhotos(): PhotoItem[] {
@@ -232,8 +332,35 @@ export class App implements OnInit {
 
   @HostListener('window:hashchange')
   protected onAddressChange(): void {
-    if (this.sharedSlug()) {
-      void this.openFromAddress();
+    void this.route();
+    if (this.page()) {
+      window.scrollTo(0, 0);
+    }
+  }
+
+  /** Links from emails carry a one-time code, which is taken out of the address straight away. */
+  private async route(): Promise<void> {
+    const code = /^#(verify|reset)=([\w-]+)/.exec(location.hash);
+    if (code) {
+      history.replaceState(null, '', location.pathname + location.search);
+      if (code[1] === 'reset') {
+        this.resetToken.set(code[2]);
+        this.signingIn.set(true);
+      } else {
+        void this.emailCheck.run(async () => {
+          await this.api.request('POST', '/api/email/verify', { token: code[2] });
+          await this.session.load();
+        }, 'Your email is confirmed.');
+      }
+    }
+    this.address.set(location.hash.slice(1));
+    this.closePhoto();
+    if (this.sharedSlug() || !this.page()) {
+      if (!this.sharedSlug()) {
+        this.shared.set(null);
+        this.linkClosed.set('');
+      }
+      await this.openFromAddress();
     }
   }
 
@@ -248,15 +375,17 @@ export class App implements OnInit {
 
   protected leaveShared(): void {
     history.replaceState(null, '', location.pathname + location.search);
-    this.shared.set(null);
-    this.linkClosed.set('');
     this.selectMood('all');
-    void this.openFromAddress();
+    void this.route();
   }
 
   protected async openFromAddress(): Promise<void> {
     const slug = this.sharedSlug();
-    if (!slug && !(this.album.enabled && this.album.exists)) {
+    const role = this.session.user()?.role;
+    if (!slug && (!this.album.enabled || role === 'admin' || !(role || this.api.hasAlbumKey))) {
+      return;
+    }
+    if (slug ? this.shared()?.slug === slug : this.album.loaded) {
       return;
     }
 

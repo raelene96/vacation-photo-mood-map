@@ -40,6 +40,13 @@ class FakeVision:
         return Analysis(vector, "Clouds", "nature", ["sky", "chalk", "sand"], ["face"] if red else [])
 
 
+    def embed(self, image):
+        vector = np.zeros(512, dtype=np.float32)
+        vector[2 if image.getpixel((1, 1))[0] > 100 else 0] = 1
+        return vector
+
+    # Red icons look like a character, others like a logo.
+    pet_vectors = {"limbed": np.eye(512, dtype=np.float32)[[2]], "round": np.eye(512, dtype=np.float32)[[0]]}
     portrait = False
 
     def background(self, image):
@@ -109,14 +116,21 @@ def wikidata():
     return FakeWikidata()
 
 
+def make_app(tmp_path, remote, vision, wikidata, outside=None, **options):
+    with psycopg.connect(DATABASE) as conn:
+        tables = [row[0] for row in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
+        if tables:
+            conn.execute(f"DROP TABLE {', '.join(tables)} CASCADE")
+    options = {"secret_key": "test-secret-" * 4, "run_jobs": False, "check_email_dns": False, "web_dir": tmp_path / "no-site"} | options
+    settings = Settings(database_url=DATABASE, photo_dir=tmp_path / "photos", **options)
+    basepic = BasePic("https://basepic.test", transport=httpx.MockTransport(remote))
+    outside = outside or (lambda request: httpx.Response(500))
+    return create_app(settings, vision, basepic, Wikidata(httpx.MockTransport(wikidata)), httpx.MockTransport(outside))
+
+
 @pytest.fixture
 def client(tmp_path, remote, vision, wikidata):
-    with psycopg.connect(DATABASE) as conn:
-        conn.execute("DROP TABLE IF EXISTS photo_places, places, shared_copies, shares, photos, mood_anchors, workspaces")
-    settings = Settings(database_url=DATABASE, photo_dir=tmp_path / "photos")
-    basepic = BasePic("https://basepic.test", transport=httpx.MockTransport(remote))
-    app = create_app(settings, vision, basepic, Wikidata(httpx.MockTransport(wikidata)))
-    with TestClient(app, raise_server_exceptions=False) as test_client:
+    with TestClient(make_app(tmp_path, remote, vision, wikidata), raise_server_exceptions=False) as test_client:
         yield test_client
 
 
@@ -273,7 +287,7 @@ def test_recommended_place_reaches_others_without_the_photo(client, auth, wikida
     changed = client.put(f"/api/photos/{photo['id']}/places/Q1", headers=auth).json()
     assert changed[0]["recommended"] is True
     assert nearby(client) == [
-        {"id": "Q1", "name": "Central Park", "kind": "Park", "lat": 34.15, "lon": -118.14, "website": None}
+        {"id": "Q1", "name": "Central Park", "kind": "Park", "lat": 34.15, "lon": -118.14, "website": None, "recommended": True}
     ]
     assert nearby(client, lat=40.7, lon=-74.0) == []
 

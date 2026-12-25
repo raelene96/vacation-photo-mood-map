@@ -32,12 +32,15 @@ export interface NearbyPlace {
   lat: number;
   lon: number;
   website: string | null;
+  /** Suggested by a person, rather than found on the public map. */
+  recommended: boolean;
 }
 
 export interface ShareLink {
   slug: string;
   mood: Mood | 'all';
   expires_at: string;
+  created_at: string;
   photos: number;
 }
 

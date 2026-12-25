@@ -1,0 +1,140 @@
+<section class="page" aria-labelledby="life-title">
+  <div>
+    <p class="label">Traveler</p>
+    <h1 id="life-title">Your lists</h1>
+    <p class="muted">Only you can see these.</p>
+  </div>
+  <app-notes [work]="work" />
+
+  @if (life(); as mine) {
+    <details class="fold" open data-tour="money">
+      <summary data-testid="button-money">Financial</summary>
+      <div>
+        <h2>Yearly to-dos</h2>
+        <ul class="rows">
+          @for (todo of mine.todos; track todo.id) {
+            <li class="split" data-testid="row-todo">
+              <label class="check">
+                <input type="checkbox" [checked]="todo.done" [disabled]="work.busy()" (change)="toggle(todo)" data-testid="checkbox-todo" />
+                <span [class.done]="todo.done">{{ todo.title }}@if (todo.due) { <br /><small>{{ todo.due }}</small> }</span>
+              </label>
+              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('todos', todo.id)" [attr.aria-label]="'Delete ' + todo.title" data-testid="button-delete-todo">Delete</button>
+            </li>
+          }
+        </ul>
+        <form class="fields" (submit)="add($event, 'todos')">
+          <label class="field">New to-do <input name="title" required maxlength="200" data-testid="input-todo" /></label>
+          <label class="field">When <input name="due" maxlength="80" placeholder="April 15" data-testid="input-todo-due" /></label>
+          <button class="btn" [disabled]="work.busy()" data-testid="button-add-todo">Add</button>
+        </form>
+
+        <h2>Financial websites</h2>
+        <ul class="rows">
+          @for (site of mine.sites; track site.id) {
+            <li class="split" data-testid="row-site">
+              <span><a [href]="site.url" target="_blank" rel="noopener noreferrer">{{ site.name }}</a>@if (site.note) { <br /><span class="muted">{{ site.note }}</span> }</span>
+              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('sites', site.id)" [attr.aria-label]="'Delete ' + site.name">Delete</button>
+            </li>
+          }
+        </ul>
+        <form class="fields" (submit)="add($event, 'sites')">
+          <label class="field">Name <input name="name" required maxlength="100" data-testid="input-site-name" /></label>
+          <label class="field">Address <input name="url" type="url" required placeholder="https://" data-testid="input-site-url" /></label>
+          <label class="field">Note (optional) <input name="note" maxlength="500" data-testid="input-site-note" /><small>Don’t save passwords or account numbers here.</small></label>
+          <button class="btn" [disabled]="work.busy()" data-testid="button-add-site">Add</button>
+        </form>
+
+        <h2>Taxes</h2>
+        <p class="muted" data-testid="text-taxes">No entries available yet.</p>
+      </div>
+    </details>
+
+    <details class="fold" data-tour="auto">
+      <summary data-testid="button-auto">Auto</summary>
+      <div>
+        @for (car of mine.vehicles; track car.id) {
+          <section class="box" data-testid="card-vehicle">
+            <div class="split">
+              <h2>{{ car.year }} {{ car.make }} {{ car.model }}</h2>
+              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('vehicles', car.id)" data-testid="button-delete-vehicle">Delete car</button>
+            </div>
+            <form class="fields" (submit)="saveVehicle($event, car.id)">
+              <input type="hidden" name="make" [value]="car.make" /><input type="hidden" name="model" [value]="car.model" /><input type="hidden" name="year" [value]="car.year" />
+              <label class="field">Registration due <input name="due" type="date" [value]="car.registration_due ?? ''" data-testid="input-registration-due" /></label>
+              <label class="field">Registration cost in USD <input name="cost" type="number" min="0" max="10000" step="0.01" [value]="car.registration_cost_cents === null ? '' : car.registration_cost_cents / 100" data-testid="input-registration-cost" /></label>
+              <button class="btn" [disabled]="work.busy()" data-testid="button-save-registration">Save</button>
+            </form>
+
+            <h3>Problems and fixes</h3>
+            <ul class="rows">
+              @for (issue of car.issues; track issue.id) {
+                <li class="split" data-testid="row-issue">
+                  <span><strong>{{ issue.problem }}</strong>@if (issue.solution) { <br />{{ issue.solution }} }<br /><span class="muted">{{ issue.cost_cents === null ? 'No cost yet' : dollars(issue.cost_cents) }}{{ issue.shared ? ', keywords shared: ' + issue.keywords.join(', ') : '' }}</span></span>
+                  <button type="button" class="link" [disabled]="work.busy()" (click)="remove('issues', issue.id)">Delete</button>
+                </li>
+              }
+            </ul>
+            <form class="fields" (submit)="addIssue($event, car)">
+              <label class="field">Problem <input name="problem" required maxlength="500" data-testid="input-problem" /></label>
+              <label class="field">Solution <input name="solution" maxlength="1000" data-testid="input-solution" /></label>
+              <label class="field">Cost in USD <input name="cost" type="number" min="0" step="0.01" data-testid="input-issue-cost" /></label>
+              <label class="field">Keywords <input name="keywords" maxlength="200" placeholder="alternator, battery" data-testid="input-keywords" /></label>
+              <label class="check field--wide"><input name="shared" type="checkbox" data-testid="checkbox-share-issue" /><span>Let owners of the same car find this<br /><small>They only see the keywords, make and model.</small></span></label>
+              <button class="btn" [disabled]="work.busy()" data-testid="button-add-issue">Add problem</button>
+            </form>
+
+            <h3>What other {{ car.make }} {{ car.model }} owners solved</h3>
+            <form class="fields" (submit)="search($event, car)">
+              <label class="field">Keyword (optional) <input name="words" maxlength="60" data-testid="input-car-search" /></label>
+              <button class="btn" [disabled]="work.busy()" data-testid="button-car-search">Search</button>
+            </form>
+            @if (solved()?.car === car.id) {
+              <ul class="rows" data-testid="list-solved">
+                @for (words of solved()!.found; track $index) {
+                  <li>{{ words.join(', ') }}</li>
+                } @empty {
+                  <li class="muted">Nobody has shared a fix for this yet.</li>
+                }
+              </ul>
+            }
+          </section>
+        }
+        <h2>Add a car</h2>
+        <form class="fields" (submit)="saveVehicle($event)">
+          <label class="field">Make <input name="make" required maxlength="40" data-testid="input-make" /></label>
+          <label class="field">Model <input name="model" required maxlength="60" data-testid="input-model" /></label>
+          <label class="field">Year <input name="year" type="number" required min="1900" max="2100" data-testid="input-year" /></label>
+          <label class="field">Registration due <input name="due" type="date" /></label>
+          <label class="field">Registration cost in USD <input name="cost" type="number" min="0" max="10000" step="0.01" /></label>
+          <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-add-vehicle">Add car</button>
+        </form>
+      </div>
+    </details>
+
+    <details class="fold" data-tour="green">
+      <summary data-testid="button-green">Sustainable</summary>
+      <div>
+        <label class="field">Your state
+          <select (change)="pickState($event)" data-testid="select-state">
+            <option value="">Whole U.S.</option>
+            @for (code of states; track code) { <option [value]="code" [selected]="code === state()">{{ code }}</option> }
+          </select>
+          <small>Remembered in this browser only.</small>
+        </label>
+        @for (group of ecoGroups(); track group.kind) {
+          <h2>{{ group.title }}</h2>
+          <ul class="rows">
+            @for (row of group.rows; track row.id) {
+              <li class="split" data-testid="row-eco">
+                <span><a [href]="row.url" target="_blank" rel="noopener noreferrer">{{ row.name }}</a><br /><span class="muted">{{ row.detail }}</span></span>
+                <button type="button" class="link" [disabled]="work.busy()" [attr.aria-pressed]="mine.saved.includes(row.id)" (click)="keep(row)" data-testid="button-save-eco">{{ mine.saved.includes(row.id) ? 'Saved' : 'Save' }}</button>
+              </li>
+            } @empty {
+              <li class="muted">{{ state() ? 'Nothing listed for this state yet.' : 'Pick your state to see these.' }}</li>
+            }
+          </ul>
+        }
+      </div>
+    </details>
+  }
+</section>

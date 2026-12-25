@@ -1,0 +1,115 @@
+<section class="page" aria-labelledby="tasks-title">
+  <div>
+    <p class="label">Chore sharing</p>
+    <h1 id="tasks-title">Garden tasks</h1>
+    <p class="muted">Post a task, pick a bid, and pay the helper in SOL once it’s done. Bids start at 0.0025 SOL.</p>
+    @if (session.network() === 'devnet') {
+      <p class="message" data-testid="text-devnet">Payments are on Solana’s test network, so no real money moves.</p>
+    }
+  </div>
+
+  <app-notes [work]="work" />
+
+  <details class="fold" data-tour="post-task">
+    <summary data-testid="button-post-task">Post a task</summary>
+    <div>
+      <form class="fields" (submit)="post($event)">
+        <label class="field">What needs doing
+          <select name="kind" data-testid="select-kind">
+            @for (kind of kinds; track kind.id) { <option [value]="kind.id">{{ kind.label }}</option> }
+          </select>
+        </label>
+        <label class="field">Title <input name="title" required minlength="3" maxlength="100" data-testid="input-task-title" /></label>
+        <label class="field">General area <input name="area" required minlength="2" maxlength="80" placeholder="Neighborhood or town" data-testid="input-task-area" /></label>
+        <label class="field field--wide">Instructions <textarea name="instructions" maxlength="1500" placeholder="How much water, which plants, what to avoid" data-testid="input-task-instructions"></textarea></label>
+        <label class="field field--wide">Private notes <textarea name="private_notes" maxlength="500" data-testid="input-task-private"></textarea><small>Only the helper you accept sees these, such as the address or gate code.</small></label>
+        <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-task">Post task</button>
+      </form>
+    </div>
+  </details>
+
+  <div class="cluster" role="group" aria-label="Filter tasks">
+    @for (option of [{ id: 'all', label: 'All tasks' }, { id: 'mine', label: 'My tasks' }, { id: 'helping', label: 'I’m helping' }]; track option.id) {
+      <button type="button" class="btn" [class.btn--primary]="filter() === option.id" [attr.aria-pressed]="filter() === option.id" (click)="filter.set($any(option.id))" [attr.data-testid]="'button-filter-' + option.id">{{ option.label }}</button>
+    }
+  </div>
+
+  <ul class="cards" data-tour="bids">
+    @for (chore of shown(); track chore.id) {
+      <li class="box" data-testid="card-task">
+        <div class="split">
+          <span class="pill">{{ statusWords[chore.status] }}</span>
+          <span class="muted">{{ date(chore.created_at) }}</span>
+        </div>
+        <div>
+          <p class="muted">{{ kindLabel(chore.kind) }} · {{ chore.area }}</p>
+          <h2>{{ chore.title }}</h2>
+        </div>
+        @if (chore.instructions) { <p>{{ chore.instructions }}</p> }
+        @if (chore.private_notes) { <p class="message">{{ chore.private_notes }}</p> }
+        <div class="cluster">
+          <img class="avatar" [src]="api.src(chore.poster_icon ?? '/api/icon')" alt="" />
+          <span class="muted">{{ chore.mine ? 'Your task' : 'Posted by ' + chore.poster }}</span>
+        </div>
+
+        @if (chore.bids.length) {
+          <ul class="rows">
+            @for (bid of chore.bids; track bid.id) {
+              <li class="split" data-testid="row-bid">
+                <span><strong>{{ sol(bid.lamports) }}</strong>&ngsp;<span class="muted">{{ bid.mine ? 'your bid' : bid.bidder }}{{ bid.accepted ? ', accepted' : '' }}</span>
+                  @if (bid.message) { <br /><span class="muted">{{ bid.message }}</span> }
+                </span>
+                @if (chore.mine && chore.status === 'open') {
+                  <button type="button" class="btn" [disabled]="work.busy()" (click)="act(chore, 'accept/' + bid.id, 'Bid accepted.')" data-testid="button-accept-bid">Accept</button>
+                }
+              </li>
+            }
+          </ul>
+        }
+
+        @if (!chore.mine && chore.status === 'open') {
+          <form class="stack" (submit)="bid($event, chore)">
+            <label class="field">Your bid in SOL <input name="amount" type="number" required min="0.0025" max="1" step="0.0025" [value]="myBid(chore) ? myBid(chore)!.lamports / 1e9 : 0.0025" data-testid="input-bid" /><small>Moves in steps of 0.0025, up to 1.</small></label>
+            <label class="field">Note <input name="message" maxlength="300" [value]="myBid(chore)?.message ?? ''" data-testid="input-bid-message" /></label>
+            <div class="cluster">
+              <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-bid">{{ myBid(chore) ? 'Change bid' : 'Place bid' }}</button>
+              @if (myBid(chore)) { <button type="button" class="link" (click)="withdraw(chore)" data-testid="button-withdraw-bid">Withdraw</button> }
+            </div>
+          </form>
+        }
+        @if ((chore.helping || chore.mine) && chore.status === 'assigned') {
+          <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="act(chore, 'done', 'Marked as done.')" data-testid="button-task-done">Mark as done</button>
+        }
+        @if (chore.payment?.status === 'submitted') {
+          <button type="button" class="btn" [disabled]="work.busy()" (click)="check(chore.payment!)" data-testid="button-check-payment">Check payment</button>
+        } @else if (chore.mine && chore.status === 'done') {
+          <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="pay(chore)" data-testid="button-pay-task">{{ work.busy() ? 'Working…' : 'Pay the helper' }}</button>
+        }
+        @if (chore.mine && (chore.status === 'open' || chore.status === 'assigned')) {
+          <button type="button" class="link" [disabled]="work.busy()" (click)="act(chore, 'cancel', 'Task cancelled.')" data-testid="button-cancel-task">Cancel task</button>
+        }
+      </li>
+    } @empty {
+      <li class="muted">{{ chores() ? 'No tasks here yet.' : 'Loading tasks…' }}</li>
+    }
+  </ul>
+
+  <details class="fold" data-tour="sol-log">
+    <summary data-testid="button-sol-log">SOL payment log ({{ payments().length }})</summary>
+    <div>
+      <ul class="rows">
+        @for (payment of payments(); track payment.id) {
+          <li class="split" data-testid="row-sol-payment">
+            <span>{{ payment.title }}<br /><span class="muted">{{ paymentWords[payment.status] }}, {{ date(payment.confirmed_at ?? payment.created_at) }}{{ payment.error ? '. ' + payment.error : '' }}</span></span>
+            <span class="cluster">
+              <strong>{{ payment.sent ? '−' : '+' }}{{ sol(payment.lamports) }}</strong>
+              @if (payment.explorer) { <a [href]="payment.explorer" target="_blank" rel="noopener noreferrer">View on Solana</a> }
+            </span>
+          </li>
+        } @empty {
+          <li class="muted">Payments you send or receive are kept here.</li>
+        }
+      </ul>
+    </div>
+  </details>
+</section>
