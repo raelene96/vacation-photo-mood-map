@@ -124,4 +124,6 @@ mkdir -p data/photos && tar -xzf "$backup/photos.tgz" -C data/photos
 sudo systemctl start moodmap
 ```
 
+Two messages saying `must be owner of extension vector` are harmless.
+
 A backup holds the secret key and private photos. Copy it to a drive you trust, since a backup on the same PC doesn't survive a broken disk.
