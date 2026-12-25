@@ -1,6 +1,9 @@
 # Travel Mood Map
 
-An Angular web app for turning vacation photos into a mood-based gallery. It works on its own as a static site with sample photos. With the Python API in `backend/`, you can add your own photos and share a privacy-checked version of your album.
+An Angular web app for turning vacation photos into a mood-based gallery. With the Python API in `backend/`, you can add your own photos, share a privacy-checked album, and sign in to use garden tasks, craft shops, influencer pages, personal lists and a 3D pet. Without it, you see a gallery of sample photos.
+
+- [How it works](docs/DESIGN.md)
+- [Put it online with Ubuntu and Cloudflare](docs/DEPLOY.md)
 
 ## Features
 
@@ -47,6 +50,8 @@ You need Node, Python 3.12 or newer, and PostgreSQL with the pgvector extension.
 
 Links made this way only open on your own computer, because the API is running there.
 
+To use the admin page, run `python -m app.set_admin you@example.com` in `backend` and press Enter for a random password.
+
 ## How sharing protects your photos
 
 1. Each upload is rebuilt from its pixels, which removes GPS, camera details and other metadata. File names aren't kept. If you tick **Find public places near my photos**, the GPS position is used once first, as described below.
@@ -77,13 +82,9 @@ Only the kinds of places listed in `backend/app/places.py` can be suggested, so 
 - Small local places may be missing from Wikidata.
 - In a test on 52 photos of 9 landmarks, background matching got 31 right, 0 wrong, and left 21 unmatched. Some of those photos were near-duplicates, so expect worse results on yours.
 
-## Before you host the API publicly
+## Host it
 
-- Your album is tied to a private key in your browser. Clearing browser data loses access to it, so add accounts first.
-- Add rate limits, since anyone could create albums and recommend places. Review recommendations too, since one person is enough to list a place.
-- Use HTTPS, set `SECRET_KEY`, and add your site to `ALLOWED_ORIGINS`.
-- Keep `PHOTO_DIR` on storage that survives restarts.
-- Set `PRODUCTION_API_URL` in `src/app/config.ts`. While it is empty, the public site hides uploads and sharing.
+Follow [docs/DEPLOY.md](docs/DEPLOY.md). Python then serves the built site and the API from one address. The copy on GitHub Pages stays a sample-only gallery.
 
 GitHub Pages can host the Angular app, but not Python or PostgreSQL.
 

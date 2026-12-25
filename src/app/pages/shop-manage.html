@@ -1,0 +1,187 @@
+<section class="page" aria-labelledby="manage-title">
+  <div>
+    <p class="label">Craft shop</p>
+    <h1 id="manage-title">{{ shop()?.business_name ?? 'Your shop' }}</h1>
+    @if (shop(); as mine) {
+      <div class="cluster" data-tour="shop-link">
+        <a class="btn" [href]="'#shop=' + mine.slug" data-testid="link-my-shop">Open my shop page</a>
+        <button type="button" class="btn" (click)="copyLink()" data-testid="button-copy-shop">Copy shop link</button>
+        <a class="btn" [href]="'#sold=' + mine.slug" data-testid="link-my-sold">Past sold items</a>
+      </div>
+      @if (!mine.payments.provider) {
+        <p class="message" data-testid="text-no-payments">Customers can’t buy yet. Connect Stripe or Square below.</p>
+      }
+    }
+  </div>
+
+  <app-notes [work]="work" />
+
+  @if (shop(); as mine) {
+    <section class="stack" data-tour="invoices">
+      <h2>Invoices</h2>
+      <p class="muted">Ship each order and add tracking within 7 days, or the customer is refunded automatically.</p>
+      <ul class="stack rows">
+        @for (order of orders(); track order.id) {
+          <li class="box" data-testid="card-order">
+            <div class="split">
+              <span class="cluster"><img class="thumb" [src]="api.src(order.image)" alt="" /><span><strong>#{{ order.number }} {{ order.title }}</strong><br /><span class="muted">{{ dollars(order.price_cents) }} + {{ dollars(order.shipping_cents) }} shipping, paid {{ date(order.paid_at) }}</span></span></span>
+              <span class="pill">{{ orderWords[order.status] }}</span>
+            </div>
+            @if (order.ship_to) { <p class="muted">Ship to: {{ order.ship_to }}</p> }
+            @if (order.tracking_url) { <p class="muted">{{ order.carrier }} <a [href]="order.tracking_url" target="_blank" rel="noopener noreferrer">{{ order.tracking_number }}</a> {{ order.tracking_status }}</p> }
+            @if (order.refund_reason) { <p class="muted">{{ order.refund_reason }}</p> }
+            @if (order.refund_error) { <p class="message message--error">The refund hasn’t gone through: {{ order.refund_error }}</p> }
+
+            @if (order.status === 'paid') {
+              <p class="message">Ship by {{ date(order.ship_by) }}</p>
+              <form class="fields" (submit)="ship($event, order)">
+                <label class="field">Carrier
+                  <select name="carrier" data-testid="select-carrier">
+                    @for (carrier of carriers; track carrier.id) { <option [value]="carrier.id">{{ carrier.name }}</option> }
+                  </select>
+                </label>
+                <label class="field">Tracking number <input name="tracking_number" required maxlength="60" data-testid="input-tracking" /></label>
+                <label class="field">Photo of the receipt (optional) <input name="proof" type="file" accept="image/jpeg,image/png,image/webp" /></label>
+                <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-ship">Mark completed</button>
+              </form>
+            }
+
+            @for (ticket of order.tickets; track ticket.id) {
+              <div class="message" data-testid="card-ticket">
+                <p><strong>Refund request, {{ ticket.status }}.</strong> {{ ticket.reason }}</p>
+                @if (ticket.reply) { <p class="muted">Reply: {{ ticket.reply }}</p> }
+                @if (ticket.status === 'open') {
+                  <form class="stack" (submit)="decide($event, ticket)">
+                    <label class="field">Reply <input name="reply" maxlength="1000" data-testid="input-ticket-reply" /></label>
+                    <div class="cluster">
+                      <button class="btn btn--primary" value="yes" [disabled]="work.busy()" data-testid="button-approve-ticket">Refund customer</button>
+                      <button class="btn" value="no" [disabled]="work.busy()" data-testid="button-decline-ticket">Decline</button>
+                    </div>
+                  </form>
+                }
+              </div>
+            }
+
+            @if (order.status !== 'refunded' && order.status !== 'refunding') {
+              @if (confirming() === order.id) {
+                <div class="cluster">
+                  <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="refund(order)" data-testid="button-confirm-refund">Refund {{ dollars(order.price_cents + order.shipping_cents) }}</button>
+                  <button type="button" class="link" (click)="confirming.set('')">Keep the order</button>
+                </div>
+              } @else {
+                <button type="button" class="link" (click)="confirming.set(order.id)" data-testid="button-refund">Refund this order</button>
+              }
+            }
+          </li>
+        } @empty {
+          <li class="muted">Paid orders show up here.</li>
+        }
+      </ul>
+    </section>
+
+    <section class="stack" data-tour="products">
+      <h2>Products</h2>
+      <details class="fold" [open]="!mine.products.length">
+        <summary data-testid="button-add-product">Add a product</summary>
+        <div>
+          <form class="fields" (submit)="addProduct($event)">
+            <label class="field">Photo <input name="image" type="file" required accept="image/jpeg,image/png,image/webp" data-testid="input-product-image" /></label>
+            <label class="field">Name <input name="title" required minlength="2" maxlength="120" data-testid="input-product-title" /></label>
+            <label class="field">Price in USD <input name="price" type="number" required min="1" max="50000" step="0.01" data-testid="input-product-price" /></label>
+            <label class="field">Shipping in USD <input name="shipping" type="number" required min="0" max="5000" step="0.01" value="0" data-testid="input-product-shipping" /></label>
+            <label class="field">In stock <input name="stock" type="number" required min="0" max="9999" value="1" data-testid="input-product-stock" /></label>
+            <label class="field field--wide">Description <textarea name="description" maxlength="1500" data-testid="input-product-description"></textarea></label>
+            <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-product">Add product</button>
+          </form>
+        </div>
+      </details>
+      <ul class="cards">
+        @for (product of mine.products; track product.id) {
+          <li class="box" data-testid="card-my-product">
+            <img [src]="api.src(product.image)" [alt]="product.title" loading="lazy" />
+            @if (editing() === product.id) {
+              <form class="stack" (submit)="saveProduct($event, product)">
+                <label class="field">Name <input name="title" required minlength="2" maxlength="120" [value]="product.title" /></label>
+                <label class="field">Price in USD <input name="price" type="number" required min="1" max="50000" step="0.01" [value]="product.price_cents / 100" data-testid="input-edit-price" /></label>
+                <label class="field">Shipping in USD <input name="shipping" type="number" required min="0" max="5000" step="0.01" [value]="product.shipping_cents / 100" /></label>
+                <label class="field">In stock <input name="stock" type="number" required min="0" max="9999" [value]="product.stock" /></label>
+                <label class="field">Description <textarea name="description" maxlength="1500" [value]="product.description"></textarea></label>
+                <div class="cluster">
+                  <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-update-product">Save</button>
+                  <button type="button" class="link" (click)="editing.set('')">Cancel</button>
+                </div>
+              </form>
+            } @else {
+              <h3>{{ product.title }}</h3>
+              <p class="muted">{{ dollars(product.price_cents) }} + {{ dollars(product.shipping_cents) }} shipping, {{ product.stock }} in stock{{ product.listed ? '' : ', hidden' }}</p>
+              @if (confirming() === product.id) {
+                <div class="cluster">
+                  <button type="button" class="btn btn--primary" [disabled]="work.busy()" (click)="deleteProduct(product)" data-testid="button-confirm-delete-product">Delete product</button>
+                  <button type="button" class="link" (click)="confirming.set('')">Keep</button>
+                </div>
+              } @else {
+                <div class="cluster">
+                  <button type="button" class="link" (click)="editing.set(product.id)" data-testid="button-edit-product">Edit</button>
+                  <button type="button" class="link" (click)="setListed(product, !product.listed)">{{ product.listed ? 'Hide' : 'Show' }}</button>
+                  <button type="button" class="link" (click)="confirming.set(product.id)" data-testid="button-delete-product">Delete</button>
+                </div>
+              }
+            }
+          </li>
+        }
+      </ul>
+    </section>
+
+    <details class="fold" [open]="!mine.payments.provider" data-tour="payments">
+      <summary data-testid="button-payments">Payments: {{ mine.payments.provider ? (mine.payments.provider === 'stripe' ? 'Stripe' : 'Square') + (mine.payments.test_mode ? ', test mode' : '') : 'not connected' }}</summary>
+      <div>
+        @if (mine.payments.provider) {
+          <p>Key ending in {{ mine.payments.key_ending }}. Webhook secret {{ mine.payments.webhook_secret_saved ? 'saved' : 'not added' }}.</p>
+        }
+        <div class="cluster" role="group" aria-label="Payment provider">
+          <button type="button" class="btn" [class.btn--primary]="provider() === 'stripe'" [attr.aria-pressed]="provider() === 'stripe'" (click)="provider.set('stripe')" data-testid="button-stripe">Stripe</button>
+          <button type="button" class="btn" [class.btn--primary]="provider() === 'square'" [attr.aria-pressed]="provider() === 'square'" (click)="provider.set('square')" data-testid="button-square">Square</button>
+        </div>
+        @if (provider() === 'stripe') {
+          <ol class="muted">
+            <li>In Stripe, open Developers, then API keys, and create a restricted key with write access to Checkout Sessions and Refunds, and read access to Payment Intents.</li>
+            <li>Under Developers, Webhooks, add this address for checkout.session.completed, then copy its signing secret: <br /><code>{{ mine.payments.webhook_urls.stripe }}</code></li>
+          </ol>
+        } @else {
+          <ol class="muted">
+            <li>In the Square Developer Dashboard, open your application and copy its access token and location ID.</li>
+            <li>Under Webhooks, subscribe this address to payment.updated and refund.updated, then copy its signature key: <br /><code>{{ mine.payments.webhook_urls.square }}</code></li>
+          </ol>
+        }
+        <form class="fields" (submit)="savePayments($event)" autocomplete="off">
+          <label class="field">{{ provider() === 'stripe' ? 'Secret or restricted key' : 'Access token' }} <input name="key" type="password" required minlength="10" autocomplete="off" data-testid="input-payment-key" /></label>
+          @if (provider() === 'square') {
+            <label class="field">Location ID <input name="location_id" required data-testid="input-location" /></label>
+            <label class="check"><input name="test" type="checkbox" /> This is a Sandbox token</label>
+          }
+          <label class="field">Webhook secret (optional) <input name="webhook_secret" type="password" autocomplete="off" data-testid="input-webhook-secret" /><small>Payments still get confirmed without it, just a few minutes later.</small></label>
+          <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-payments">Save and check</button>
+        </form>
+        @if (mine.payments.provider) {
+          <button type="button" class="link" [disabled]="work.busy()" (click)="removePayments()" data-testid="button-remove-payments">Disconnect payments</button>
+        }
+        <p class="muted">Keys are stored encrypted and are never shown again.</p>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary data-testid="button-contact">Contact details</summary>
+      <div>
+        <form class="fields" (submit)="saveContact($event)">
+          <label class="field">Business name <input name="business_name" required [value]="mine.business_name" /></label>
+          <label class="field">Owner name <input name="owner_name" required [value]="mine.owner_name" /></label>
+          <label class="field field--wide">Business address <input name="address" required [value]="mine.address" /></label>
+          <label class="field">Social media link <input name="social_url" type="url" required [value]="mine.social_url" /></label>
+          <label class="field">Email customers see <input name="email" type="email" required [value]="mine.email" /></label>
+          <label class="field">Phone <input name="phone" type="tel" required [value]="mine.phone" /></label>
+          <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-contact">Save details</button>
+        </form>
+      </div>
+    </details>
+  }
+</section>

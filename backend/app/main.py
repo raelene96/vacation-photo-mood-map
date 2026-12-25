@@ -11,22 +11,28 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pgvector.psycopg import register_vector
 from PIL import Image
+import httpx
 import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
+from . import accounts, admin, chores, jobs, life, pets, shop, social
 from .basepic import BasePic, BasePicError
 from .config import Settings
 from .images import SHARED_EDGE, BadImage, clean, gps, to_jpeg
-from .places import Place, PlacesError, Wikidata
+from .places import SEARCH_KM, Place, PlacesError, Wikidata
+from .security import MaybeUser, Vault, Workspace, client_key, hash_token, limit, uncount
+from .solana import Rpc
 from .vision import MOOD_BASELINES, Vision
 
 log = logging.getLogger("moodmap")
@@ -39,6 +45,14 @@ IMAGE_LINK_SECONDS = 6 * 3600
 NEARBY_KM = 30
 # Two photos this alike are offered as the same place. The owner always confirms.
 SAME_PLACE_SIMILARITY = 0.80
+LINKS_PER_HOUR = 5
+
+# Only this site's own scripts can run. Styles need 'unsafe-inline' for Angular's own style tags.
+CONTENT_POLICY = "; ".join([
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://api.fontshare.com",
+    "font-src 'self' https://cdn.fontshare.com", "img-src 'self' data: blob: https:", "connect-src 'self' blob:",
+    "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+])
 
 Mood = Literal["all", "calm", "awe", "playful", "reflective", "textured", "surreal"]
 
@@ -56,6 +70,7 @@ class PlaceSearch(BaseModel):
 class Position(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
+    explore: bool = False  # also ask Wikidata for public places close by
 
 
 def create_app(
@@ -63,6 +78,7 @@ def create_app(
     vision=None,
     basepic: BasePic | None = None,
     places: Wikidata | None = None,
+    transport: httpx.BaseTransport | None = None,  # tests replace every outside service here
 ) -> FastAPI:
     settings = settings or Settings()
 
@@ -77,6 +93,10 @@ def create_app(
         app.state.vision = vision or Vision()
         app.state.basepic = basepic or BasePic(settings.basepic_url, settings.basepic_key)
         app.state.places = places or Wikidata()
+        app.state.http = httpx.Client(transport=transport)
+        app.state.rpc = Rpc(transport)
+        app.state.vault = Vault(settings.secret_key, settings.secret_key_fixed)
+        app.state.list_videos = social.list_videos
         with app.state.pool.connection() as conn:
             for mood, vector in app.state.vision.mood_vectors.items():
                 conn.execute(
@@ -84,41 +104,61 @@ def create_app(
                        DO UPDATE SET embedding = EXCLUDED.embedding, baseline = EXCLUDED.baseline""",
                     (mood, vector, MOOD_BASELINES[mood]),
                 )
+            life.seed_eco(conn)
         remove_marked_copies(app)
+        scheduler = jobs.start(app) if settings.run_jobs else None
         yield
+        if scheduler:
+            scheduler.set()
+        app.state.http.close()
+        app.state.rpc.close()
         app.state.pool.close()
         app.state.basepic.close()
         app.state.places.close()
 
-    app = FastAPI(title="Travel Mood Map API", lifespan=lifespan)
+    docs = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.secure else {}
+    app = FastAPI(title="Travel Mood Map API", lifespan=lifespan, **docs)
     app.state.settings = settings
+
+    @app.middleware("http")
+    async def protect(request: Request, call_next):
+        """Refuse changes started by another website, and set the browser's security rules."""
+        origin = request.headers.get("origin")
+        changes = request.method not in ("GET", "HEAD", "OPTIONS")
+        same_site = origin and urlsplit(origin).netloc == request.headers.get("host")
+        if changes and origin and not same_site and origin not in settings.allowed_origins:
+            return JSONResponse({"detail": "This request came from another website."}, 403)
+        response = await call_next(request)
+        headers = response.headers
+        headers["X-Content-Type-Options"] = "nosniff"
+        headers["X-Frame-Options"] = "DENY"
+        headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()"
+        if request.url.path.startswith("/api/"):
+            headers.setdefault("Cache-Control", "no-store")
+        elif settings.secure or request.url.path not in ("/docs", "/redoc"):
+            headers["Content-Security-Policy"] = CONTENT_POLICY
+            headers.setdefault("Cache-Control", "no-cache")
+        if settings.secure:
+            headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
     register_routes(app)
+    for module in (accounts, chores, shop, social, life, pets, admin):
+        app.include_router(module.router)
+    if settings.web_dir.is_dir():  # the built website, on the same address as the API
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True))
     return app
 
 
 # --- helpers ---------------------------------------------------------------
-
-
-def workspace_id(request: Request, authorization: Annotated[str, Header()] = "") -> UUID:
-    token = authorization.removeprefix("Bearer ").strip()
-    with request.app.state.pool.connection() as conn:
-        row = conn.execute("SELECT id FROM workspaces WHERE token_hash = %s", (_hash(token),)).fetchone()
-    if not row:
-        raise HTTPException(401, "This album isn't available in this browser.")
-    return row["id"]
-
-
-Workspace = Annotated[UUID, Depends(workspace_id)]
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _signature(settings: Settings, photo_id: UUID, expires: int) -> str:
@@ -148,7 +188,8 @@ def _private_photo(request: Request, row: dict, places: list[dict]) -> dict:
     # Rounding keeps the link stable for an hour, so the browser can cache the image.
     expires = int(time.time()) // 3600 * 3600 + IMAGE_LINK_SECONDS
     signature = _signature(request.app.state.settings, row["id"], expires)
-    base = str(request.base_url).rstrip("/")
+    settings = request.app.state.settings
+    base = settings.app_url if settings.secure else str(request.base_url).rstrip("/")
     return _public_photo(row) | {
         "id": str(row["id"]),
         "src": f"{base}/api/photos/{row['id']}/image?expires={expires}&signature={signature}",
@@ -212,10 +253,11 @@ def register_routes(app: FastAPI) -> None:
         return {"ok": True}
 
     @app.post("/api/workspaces", status_code=201)
-    def create_workspace():
+    def create_workspace(request: Request):
+        limit(app, "album", client_key(request), 30, timedelta(hours=1), "Too many new albums from here. Try again in {minutes} minutes.")
         token = secrets.token_urlsafe(32)
         with pool() as conn:
-            conn.execute("INSERT INTO workspaces (token_hash) VALUES (%s)", (_hash(token),))
+            conn.execute("INSERT INTO workspaces (token_hash) VALUES (%s)", (hash_token(token),))
         return {"token": token}
 
     @app.get("/api/photos")
@@ -382,11 +424,14 @@ def register_routes(app: FastAPI) -> None:
                 raise HTTPException(404, "Photo not found.")
 
     @app.post("/api/places/nearby")
-    def nearby_places(position: Position):
-        """Recommended places around someone. Their position is rounded and never stored."""
+    def nearby_places(position: Position, request: Request):
+        """Recommended places around someone. Their position is rounded and never stored.
+
+        With `explore`, public parks, museums and similar places close by are added.
+        """
         lat, lon = round(position.lat, 2), round(position.lon, 2)
         with pool() as conn:
-            return conn.execute(
+            found = conn.execute(
                 """SELECT id, name, kind, lat, lon, website FROM (
                        SELECT *, 12742 * asin(least(1, sqrt(
                            sin(radians(lat - %(lat)s) / 2) ^ 2 + cos(radians(lat)) * cos(radians(%(lat)s))
@@ -396,12 +441,22 @@ def register_routes(app: FastAPI) -> None:
                    ) nearby WHERE km <= %(limit)s ORDER BY km LIMIT 100""",
                 {"lat": lat, "lon": lon, "limit": NEARBY_KM},
             ).fetchall()
+        found = [place | {"recommended": True} for place in found]
+        if position.explore:
+            limit(app, "explore", client_key(request), 60, timedelta(hours=1), "Wait {minutes} minutes for more suggestions.")
+            try:
+                public = app.state.places.near(lat, lon, within=SEARCH_KM, most=30)
+            except PlacesError:
+                public = []  # people's own recommendations still work
+            known = {place["id"] for place in found}
+            found += [vars(place) | {"recommended": False} for place in public if place.id not in known]
+        return found
 
     @app.get("/api/shares")
     def list_shares(workspace: Workspace):
         with pool() as conn:
             rows = conn.execute(
-                """SELECT slug, mood, expires_at, count(c.basepic_id) AS photos
+                """SELECT slug, mood, expires_at, s.created_at, count(c.basepic_id) AS photos
                    FROM shares s LEFT JOIN shared_copies c ON c.share_id = s.id AND NOT c.remove
                    WHERE workspace_id = %s AND revoked_at IS NULL AND expires_at > now()
                    GROUP BY s.id ORDER BY s.created_at DESC""",
@@ -410,7 +465,7 @@ def register_routes(app: FastAPI) -> None:
         return rows
 
     @app.post("/api/shares", status_code=201)
-    def create_share(body: ShareRequest, workspace: Workspace):
+    def create_share(body: ShareRequest, request: Request, workspace: Workspace, user: MaybeUser):
         ids = list(dict.fromkeys(body.photo_ids))
         with pool() as conn:
             rows = conn.execute(
@@ -420,6 +475,10 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(404, "One of those photos no longer exists.")
         if any(row["reasons"] for row in rows):
             raise HTTPException(422, "A photo that may show a person, place or readable text can't be shared.")
+
+        # Counted per account, or per visitor without one, so people sharing a network don't use up each other's links.
+        again = "You can make 5 links an hour. Try again in {minutes} minutes."
+        counted = limit(app, "share", str(user["id"]) if user else client_key(request), LINKS_PER_HOUR, timedelta(hours=1), again)
 
         slug = secrets.token_urlsafe(12)
         expires_at = datetime.now(timezone.utc) + timedelta(days=body.expires_in_days)
@@ -438,14 +497,15 @@ def register_routes(app: FastAPI) -> None:
                 ).fetchone()
                 _save_copies(conn, hosted, share["id"])
         except Exception as error:
-            # Don't leave half a share behind on BasePic.
+            # Don't leave half a share behind on BasePic, or use up someone's allowance.
+            uncount(app, counted)
             with pool() as conn:
                 _save_copies(conn, hosted, None)
             remove_marked_copies(app)
             if isinstance(error, (BasePicError, FileNotFoundError, psycopg.errors.ForeignKeyViolation)):
                 raise HTTPException(502, "The link couldn't be created, so nothing was shared. Try again.") from error
             raise
-        return {"slug": slug, "mood": body.mood, "expires_at": expires_at, "photos": len(ids)}
+        return {"slug": slug, "mood": body.mood, "expires_at": expires_at, "created_at": datetime.now(timezone.utc), "photos": len(ids)}
 
     def _save_copies(conn, hosted, share_id):
         for copy, photo_id, position in hosted:
@@ -470,8 +530,11 @@ def register_routes(app: FastAPI) -> None:
             conn.execute("UPDATE shared_copies SET remove = true WHERE share_id = %s", (share["id"],))
         return {"copies_removed": remove_marked_copies(app)}
 
+    # The admin page deletes albums and photos through the same code as their owners.
+    app.state.stop_share, app.state.delete_photo = stop_share, delete_photo
+
     @app.get("/api/shared/{slug}")
-    def shared_album(slug: str):
+    def shared_album(slug: str, user: MaybeUser):
         with pool() as conn:
             share = conn.execute(
                 "SELECT * FROM shares WHERE slug = %s AND revoked_at IS NULL AND expires_at > now()", (slug,)
@@ -483,7 +546,20 @@ def register_routes(app: FastAPI) -> None:
                    WHERE c.share_id = %s AND NOT c.remove ORDER BY c.position""",
                 (share["id"],),
             ).fetchall()
+            owner = conn.execute(
+                "SELECT * FROM users WHERE workspace_id = %s AND disabled_at IS NULL", (share["workspace_id"],)
+            ).fetchone()
+            role = owner["role"] if owner and owner["role"] != "admin" else "regular"
+            socials = social.pages(conn, owner["id"]) if role == "influencer" else []
+            shop.remember(
+                conn, user, owner["id"] if owner else None, "album", slug, role, f"{share['mood'].title()} album, {len(rows)} photos"
+            )
+            store = shop.card(conn, owner["id"]) if role == "craft" else None
         return {
+            "owner": {  # never a name, email or wallet, unless a shop chose to publish them
+                "role": role, "icon": f"/api/images/{owner['icon_id']}" if owner and owner["icon_id"] else None,
+                "socials": socials, "reels": any(page["reels"] for page in socials), "shop": store,
+            },
             "mood": share["mood"],
             "expires_at": share["expires_at"],
             "photos": [_public_photo(row) | {"src": row["image_url"]} for row in rows],

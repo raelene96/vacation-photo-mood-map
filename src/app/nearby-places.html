@@ -1,13 +1,14 @@
-<section class="nearby" aria-labelledby="nearby-title" data-testid="section-nearby">
+<section class="nearby" aria-labelledby="nearby-title" data-testid="section-nearby" data-tour="nearby">
   <div>
     <p class="eyebrow">On your way home</p>
     <h2 id="nearby-title">Good places nearby</h2>
-    <p>Parks, museums, libraries and landmarks other people recommend. Your location is rounded to about 1 km before it’s sent, and it isn’t saved.</p>
+    <p>Parks, museums, libraries and landmarks from Wikidata, plus the ones other people recommend. Your location is rounded to about 1 km before it’s sent, and it isn’t saved.</p>
   </div>
 
   <div>
     <div class="row">
       <button type="button" class="button button--primary" [disabled]="locating()" (click)="find()" data-testid="button-find-nearby">{{ locating() ? 'Finding places…' : 'Find places near me' }}</button>
+      <button type="button" class="button" [attr.aria-pressed]="following()" [disabled]="locating()" (click)="follow()" data-testid="button-follow-route">{{ following() ? 'Stop following my route' : 'Follow my route' }}</button>
       <label for="radius">Within</label>
       <select #choice id="radius" (change)="radius.set(+choice.value)" data-testid="select-radius">
         @for (option of radii; track option) {
@@ -17,14 +18,17 @@
     </div>
 
     <div aria-live="polite">
+      @if (following()) {
+        <p data-testid="text-following">Keep this page open. The list refreshes about every half kilometer, with places ahead of you first.</p>
+      }
       @if (message()) {
         <p data-testid="text-nearby-message">{{ message() }}</p>
       }
       @if (visible(); as found) {
         @if (found.length) {
-          <p>{{ found.length }} place{{ found.length === 1 ? '' : 's' }}, nearest first. Check opening hours before you go.</p>
+          <p>{{ found.length }} place{{ found.length === 1 ? '' : 's' }}{{ following() ? '' : ', nearest first' }}. Check opening hours before you go.</p>
         } @else {
-          <p data-testid="text-nearby-empty">Nobody has recommended a place within {{ radius() }} {{ unit }} yet.{{ radius() < radii[2] ? ' Try a wider distance.' : '' }}</p>
+          <p data-testid="text-nearby-empty">No places were found within {{ radius() }} {{ unit }}.{{ radius() < radii[2] ? ' Try a wider distance.' : '' }}</p>
         }
       }
     </div>
@@ -32,7 +36,7 @@
     <ul class="places">
       @for (place of visible(); track place.id) {
         <li [attr.data-testid]="'card-place-' + place.id">
-          <small>{{ place.kind }} · {{ place.distance < 0.1 ? 'under 0.1' : place.distance.toFixed(1) }} {{ unit }}</small>
+          <small>{{ place.kind }} · {{ place.distance < 0.1 ? 'under 0.1' : place.distance.toFixed(1) }} {{ unit }}{{ place.recommended ? ' · recommended by a traveler' : '' }}{{ place.ahead ? ' · ahead of you' : '' }}</small>
           <h3>{{ place.name }}</h3>
           <a [href]="directions(place)" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'Directions to ' + place.name">Directions</a>
           @if (place.website) {

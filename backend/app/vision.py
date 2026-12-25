@@ -72,6 +72,12 @@ TYPE_PROMPTS = {
     "people": "a photo of a person or people",
 }
 
+# Decides whether an icon's pet gets arms and legs.
+PET_PROMPTS = {
+    "limbed": ["a cartoon character with a face", "an avatar of a person or creature", "an animal", "a robot or monster character"],
+    "round": ["a round logo", "an abstract symbol", "a letter or a word mark", "a coin or badge", "a photo of an object or a landscape"],
+}
+
 # Each scene prompt belongs to one group, and the group totals decide the verdict.
 # The value is the title a matching photo gets; file names are never used, since
 # they can contain names or places.
@@ -181,6 +187,12 @@ class Vision:
         self._scene_groups = [g for g, prompts in SCENE_PROMPTS.items() for _ in prompts]
         self._scene_titles = [t for prompts in SCENE_PROMPTS.values() for t in prompts.values()]
         self._scene_vectors = _unit(text.embed([p for ps in SCENE_PROMPTS.values() for p in ps]))
+
+        self.pet_vectors = {body: _unit(text.embed(prompts)) for body, prompts in PET_PROMPTS.items()}
+
+    def embed(self, image: Image.Image) -> np.ndarray:
+        with self._lock:
+            return _unit(self._image.embed([image]))[0]
 
     def analyze(self, image: Image.Image) -> Analysis:
         """Analyse an upright RGB image. Any detector error propagates, so nothing is saved."""

@@ -1,0 +1,109 @@
+<dialog #dialog class="sheet" (close)="closed.emit()" aria-labelledby="account-title" data-testid="dialog-account">
+  <div class="stack">
+    <div class="split">
+      <h2 id="account-title">
+        @switch (step()) {
+          @case ('new') { Create an account }
+          @case ('forgot') { Reset your password }
+          @case ('reset') { Choose a new password }
+          @default { Sign in }
+        }
+      </h2>
+      <button type="button" class="btn" (click)="close()" data-testid="button-close-account">Close</button>
+    </div>
+
+    <app-notes [work]="work" />
+
+    @switch (step()) {
+      @case ('in') {
+        <form class="stack" (submit)="signIn($event)">
+          <label class="field">Email <input name="email" type="email" autocomplete="email" required data-testid="input-email" /></label>
+          <label class="field">Password <input name="password" type="password" autocomplete="current-password" required data-testid="input-password" /></label>
+          <div class="split">
+            <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-sign-in">Sign in</button>
+            <button type="button" class="link" (click)="go('forgot')" data-testid="button-forgot">Forgot password</button>
+          </div>
+        </form>
+        <h3>Or use your wallet</h3>
+        <ng-container [ngTemplateOutlet]="walletList" />
+        <p class="muted">New here? <button type="button" class="link" (click)="go('new')" data-testid="button-new-account">Create an account</button></p>
+      }
+
+      @case ('new') {
+        <fieldset class="stack roles">
+          <legend class="muted">Pick the account that fits. Each one also gets a pet.</legend>
+          @for (option of roles; track option.id) {
+            <label class="check">
+              <input type="radio" name="role" [checked]="role() === option.id" (change)="role.set(option.id)" [attr.data-testid]="'input-role-' + option.id" />
+              <span><strong>{{ option.name }}</strong><br /><small>{{ option.note }}</small></span>
+            </label>
+          }
+        </fieldset>
+
+        @if (role() === 'nft') {
+          <label class="check">
+            <input type="checkbox" [checked]="terms()" (change)="terms.set(!terms())" data-testid="input-terms" />
+            <span>I agree to the <a href="#terms" (click)="close()">terms</a>.</span>
+          </label>
+          <ng-container [ngTemplateOutlet]="walletList" />
+        } @else {
+          <form class="stack" (submit)="register($event)">
+            @if (role() === 'craft') {
+              <p class="muted">Customers see these details on your shop page, including the email.</p>
+              <div class="fields">
+                <label class="field">Business name <input name="business_name" required maxlength="100" autocomplete="organization" data-testid="input-business-name" /></label>
+                <label class="field">Owner name <input name="owner_name" required maxlength="100" autocomplete="name" data-testid="input-owner-name" /></label>
+                <label class="field field--wide">Business address <input name="address" required maxlength="300" autocomplete="street-address" data-testid="input-address" /></label>
+                <label class="field">Social media link <input name="social_url" type="url" required placeholder="https://" data-testid="input-social-url" /></label>
+                <label class="field">Phone <input name="phone" type="tel" required autocomplete="tel" data-testid="input-phone" /></label>
+              </div>
+            }
+            <label class="field">Email <input name="email" type="email" autocomplete="email" required data-testid="input-new-email" /></label>
+            <label class="field">Password <input name="password" type="password" autocomplete="new-password" required minlength="10" data-testid="input-new-password" /><small>At least 10 characters.</small></label>
+            <label class="check">
+              <input type="checkbox" required data-testid="input-terms" />
+              <span>I agree to the <a href="#terms" (click)="close()">terms</a>.</span>
+            </label>
+            <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-register">Create account</button>
+          </form>
+        }
+        <p class="muted">Already have one? <button type="button" class="link" (click)="go('in')">Sign in</button></p>
+      }
+
+      @case ('forgot') {
+        <form class="stack" (submit)="forgot($event)">
+          <label class="field">Email <input name="email" type="email" autocomplete="email" required data-testid="input-forgot-email" /></label>
+          <div class="cluster">
+            <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-send-reset">Send reset link</button>
+            <button type="button" class="link" (click)="go('in')">Back to sign in</button>
+          </div>
+        </form>
+      }
+
+      @case ('reset') {
+        <form class="stack" (submit)="reset($event)">
+          <label class="field">New password <input name="password" type="password" autocomplete="new-password" required minlength="10" data-testid="input-reset-password" /></label>
+          <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-password">Save password</button>
+        </form>
+      }
+    }
+  </div>
+</dialog>
+
+<ng-template #walletList>
+  @if (wallets.found().length) {
+    <div class="cluster">
+      @for (wallet of wallets.found(); track wallet.name) {
+        <button type="button" class="btn wallet" [disabled]="work.busy() || (step() === 'new' && !terms())" (click)="useWallet(wallet)" [attr.data-testid]="'button-wallet-' + wallet.name">
+          <img [src]="wallet.icon" alt="" width="24" height="24" /> {{ wallet.name }}
+        </button>
+      }
+    </div>
+    <p class="muted">You’ll sign a message. It’s free and doesn’t move any money.</p>
+  } @else {
+    <p class="muted" data-testid="text-no-wallet">
+      No Solana wallet was found in this browser. Install <a href="https://metamask.io/download/" target="_blank" rel="noopener noreferrer">MetaMask</a> or the
+      <a href="https://jup.ag/mobile" target="_blank" rel="noopener noreferrer">Jupiter wallet</a>, then reload this page.
+    </p>
+  }
+</ng-template>
