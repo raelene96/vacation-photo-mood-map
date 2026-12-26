@@ -11,10 +11,10 @@ export interface TourStep {
 const LAST: TourStep = {
   page: '',
   target: '',
-  text: 'That’s it. I’ll wander along the bottom. Click me to see the links you’ve opened, or to hide me.',
+  text: 'That’s it. I’ll wander along the bottom, and on the albums you share. Click me to see the links you’ve opened, or to hide me.',
 };
 const GALLERY: TourStep = { page: '', target: 'upload', text: 'Add photos here, then share an album with a link. You can make 5 links an hour.' };
-const LINKS: TourStep = { page: '', target: 'links', text: 'Every link you share is kept here. Deleting one deletes the shared album too.' };
+const LINKS: TourStep = { page: '', target: 'links', text: 'Every link you share stays here until you delete it or it expires. Deleting one deletes the shared album too.' };
 const ICON: TourStep = { page: 'account', target: 'icon', text: 'Change your icon here. I’ll be rebuilt to look like it.' };
 
 export const TOURS: Record<Exclude<Role, 'admin'>, TourStep[]> = {

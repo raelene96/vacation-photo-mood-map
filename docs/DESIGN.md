@@ -14,6 +14,12 @@ Python (FastAPI) serves the Angular site and the API from one address. PostgreSQ
 
 Everyone can share albums, 5 links an hour. Signed-in people are counted by account, and visitors by album and network.
 
+Each link is its own album with its own copies of the chosen photos, so making a new one never changes an earlier one, and anyone with a link can open it on any computer. Deleting a photo removes it from every album it was in.
+
+An account holder's link stays in their list until they delete it or it expires, even if every photo in it is deleted. Without an account, a link with no photos left is switched off.
+
+The site starts light. It starts dark for signed-in influencers and on albums an influencer shared. The light and dark button overrides that until the page is reloaded.
+
 ## Garden tasks and SOL
 
 1. The poster describes a task. The address or gate code goes in a private note that only the chosen helper sees.
@@ -47,6 +53,10 @@ Influencers can share photos that have a privacy warning. Those start unticked f
 ## Pet
 
 Python turns the account's icon into a 3D model with `trimesh`. A CLIP comparison decides whether the picture shows something living. Living icons get arms and legs and walk. Round icons roll. pgvector averages the photos in your album, or the shared album you're viewing, to set its pace and mood. Clicking it stops it and opens your visited links, grouped by who shared them. It also gives each account type a first-time tour.
+
+A shared album shows the pet of whoever shared it, signed in or not, as it looks today. Changing your icon updates it on links you've already sent. If the sharer hid their pet or has no account, visitors see their own pet, if they have one.
+
+The browser tab shows the pet's default picture, including one the admin uploads.
 
 ## Photo web and links web
 

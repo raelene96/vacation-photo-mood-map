@@ -31,6 +31,7 @@ export class PetScene {
   private resting = 0;
   private facing = 0;
   private roll = 0;
+  private loads = 0;
 
   mood: Mood = 'calm';
   paused = false;
@@ -53,7 +54,11 @@ export class PetScene {
   }
 
   async load(model: ArrayBuffer): Promise<void> {
+    const load = ++this.loads;
     const { scene } = await new GLTFLoader().parseAsync(model, '');
+    if (load !== this.loads) {
+      return; // a newer model was asked for meanwhile
+    }
     const box = new Box3().setFromObject(scene);
     const size = box.getSize(new Vector3());
     const middle = box.getCenter(new Vector3());

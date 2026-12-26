@@ -13,6 +13,7 @@ An Angular web app for turning vacation photos into a mood-based gallery. With t
 - Moods assigned by comparing CLIP embeddings with pgvector
 - Share links that leave out photos with people, buildings, known places or readable text, unless an influencer chooses to include one
 - Recommended parks, museums, libraries and landmarks near you, gathered from photos without showing them
+- Several shared albums at once, each with its own link that opens on any computer
 - Shared copies hosted by [BasePic](https://basepic.com/developers), with an expiry date and a way to stop sharing
 
 ## Run the gallery only

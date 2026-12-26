@@ -385,10 +385,11 @@ def register_routes(app: FastAPI) -> None:
             ).fetchone()
             if not deleted:
                 raise HTTPException(404, "Photo not found.")
-            # A link with nothing left to show is switched off.
+            # Without an account, a link with nothing left to show is switched off. Account holders keep theirs until they delete it.
             conn.execute(
                 """UPDATE shares s SET revoked_at = now() WHERE workspace_id = %s AND revoked_at IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM shared_copies c WHERE c.share_id = s.id AND NOT c.remove)""",
+                   AND NOT EXISTS (SELECT 1 FROM shared_copies c WHERE c.share_id = s.id AND NOT c.remove)
+                   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.workspace_id = s.workspace_id)""",
                 (workspace,),
             )
         _photo_path(app.state.settings, photo_id).unlink(missing_ok=True)
@@ -571,10 +572,12 @@ def register_routes(app: FastAPI) -> None:
                 conn, user, owner["id"] if owner else None, "album", slug, role, f"{share['mood'].title()} album, {len(rows)} photos"
             )
             store = shop.card(conn, owner["id"]) if role == "craft" else None
+            pet = pets.for_visitors(app, conn, owner) if owner else None
         return {
             "owner": {  # never a name, email or wallet, unless a shop chose to publish them
                 "role": role, "icon": f"/api/images/{owner['icon_id']}" if owner and owner["icon_id"] else None,
                 "socials": socials, "reels": any(page["reels"] for page in socials), "shop": store,
+                "pet": pet and {"version": pet["version"], "mine": bool(user) and user["id"] == owner["id"]},
             },
             "mood": share["mood"],
             "expires_at": share["expires_at"],

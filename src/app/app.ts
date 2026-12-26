@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, HostListener, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, HostListener, inject, OnInit, signal } from '@angular/core';
 
-import { Album, PlaceLookup, SharedAlbum } from './album';
+import { Album, AlbumOwner, PlaceLookup, SharedAlbum } from './album';
 import { AccountDialog } from './account-dialog';
 import { Api } from './api';
 import { GoodThings } from './good-things';
@@ -238,11 +238,40 @@ export class App implements OnInit {
 
   protected selectedMood: Mood | 'all' = 'all';
   protected selectedPhoto: PhotoItem | null = null;
-  protected theme: Theme = 'light';
+
+  /** The shared album in the address, once it has loaded. */
+  private readonly opened = computed(() => {
+    const album = this.shared();
+    return album && !this.linkClosed() && this.address() === `share=${album.slug}` ? album : null;
+  });
+  /** Whose pet to show: the album's own, or else yours. Nobody's until a shared album has loaded. */
+  protected readonly pet = computed<{ owner: AlbumOwner | null } | null>(() => {
+    const owner = this.opened()?.owner;
+    if (owner?.pet && !owner.pet.mine) return { owner };
+    if (!owner && this.address().startsWith('share=') && !this.linkClosed()) return null;
+    const own = this.session.user()?.pet;
+    return own && !own.hidden ? { owner: null } : null;
+  });
+
+  private readonly chosenTheme = signal<Theme | null>(null);
+  /** Influencers and their albums start dark, and everyone else starts light. The button overrides it for this visit. */
+  protected readonly theme = computed<Theme>(
+    () => this.chosenTheme() ?? ((this.opened()?.owner.role ?? this.session.user()?.role) === 'influencer' ? 'dark' : 'light'),
+  );
+
+  constructor() {
+    effect(() => {
+      document.documentElement.dataset['theme'] = this.theme();
+    });
+  }
 
   ngOnInit(): void {
-    this.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    this.applyTheme();
+    if (this.api.enabled) {
+      // The pet's default picture, including one the admin chose. The built-in file covers the sample-only site.
+      const tab = document.querySelector<HTMLLinkElement>('link[rel="icon"]')!;
+      tab.type = 'image/png';
+      tab.href = this.api.src('/api/icon');
+    }
     void this.start();
   }
 
@@ -303,8 +332,7 @@ export class App implements OnInit {
   }
 
   protected toggleTheme(): void {
-    this.theme = this.theme === 'dark' ? 'light' : 'dark';
-    this.applyTheme();
+    this.chosenTheme.set(this.theme() === 'dark' ? 'light' : 'dark');
   }
 
   protected async addPhotos(event: Event): Promise<void> {
@@ -373,6 +401,10 @@ export class App implements OnInit {
     }
     this.address.set(location.hash.slice(1));
     this.closePhoto();
+    const role = this.session.user()?.role;
+    if (role && role !== 'admin' && !this.album.loaded && (this.sharedSlug() || this.page())) {
+      void this.album.load().catch(() => null); // the header lists their links on every page
+    }
     if (this.sharedSlug() || !this.page()) {
       if (!this.sharedSlug()) {
         this.shared.set(null);
@@ -432,10 +464,6 @@ export class App implements OnInit {
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     this.closePhoto();
-  }
-
-  private applyTheme(): void {
-    document.documentElement.dataset['theme'] = this.theme;
   }
 }
 
