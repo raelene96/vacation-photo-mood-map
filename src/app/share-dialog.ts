@@ -12,6 +12,7 @@ import {
 
 import { Album, formatDate } from './album';
 import { describeReasons, Mood, PhotoItem, ShareLink } from './models';
+import { Session } from './session';
 
 const MAX_SHARED = 40;
 
@@ -39,7 +40,12 @@ export class ShareDialog {
   protected readonly clear = computed(() => this.album.photos().filter((p) => !p.reasons?.length));
   protected readonly leftOut = computed(() => this.album.photos().filter((p) => p.reasons?.length));
   protected readonly unticked = signal<ReadonlySet<PhotoItem['id']>>(new Set());
-  protected readonly chosen = computed(() => this.clear().filter((p) => !this.unticked().has(p.id)));
+  protected readonly ready = computed(() => this.clear().filter((p) => !this.unticked().has(p.id)));
+
+  /** Influencers decide about photos with warnings themselves. Each one starts unticked for every link. */
+  protected readonly mayInclude = inject(Session).user()?.role === 'influencer';
+  protected readonly included = signal<ReadonlySet<PhotoItem['id']>>(new Set());
+  protected readonly chosen = computed(() => [...this.ready(), ...this.leftOut().filter((p) => this.included().has(p.id))]);
 
   /** Opens on the current mood, unless none of the chosen photos have it. */
   protected readonly opensOn = computed<Mood | 'all'>(() => {
@@ -64,13 +70,12 @@ export class ShareDialog {
 
   protected toggle(photo: PhotoItem): void {
     this.status.set('');
-    this.unticked.update((current) => {
-      const next = new Set(current);
-      if (!next.delete(photo.id)) {
-        next.add(photo.id);
-      }
-      return next;
-    });
+    this.unticked.update((current) => flip(current, photo.id));
+  }
+
+  protected include(photo: PhotoItem): void {
+    this.status.set('');
+    this.included.update((current) => flip(current, photo.id));
   }
 
   protected linkFor(share: ShareLink): string {
@@ -117,4 +122,12 @@ export class ShareDialog {
       this.busy.set(false);
     }
   }
+}
+
+function flip<T>(items: ReadonlySet<T>, item: T): ReadonlySet<T> {
+  const next = new Set(items);
+  if (!next.delete(item)) {
+    next.add(item);
+  }
+  return next;
 }

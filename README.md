@@ -11,7 +11,7 @@ An Angular web app for turning vacation photos into a mood-based gallery. With t
 - Mood filters with live counts, a detail panel, and light and dark themes
 - Photo uploads (JPG, PNG, WebP, HEIC) that replace the sample gallery
 - Moods assigned by comparing CLIP embeddings with pgvector
-- Share links that leave out photos with people, buildings, known places or readable text
+- Share links that leave out photos with people, buildings, known places or readable text, unless an influencer chooses to include one
 - Recommended parks, museums, libraries and landmarks near you, gathered from photos without showing them
 - Shared copies hosted by [BasePic](https://basepic.com/developers), with an expiry date and a way to stop sharing
 
@@ -57,7 +57,7 @@ To use the admin page, run `python -m app.set_admin you@example.com` in `backend
 
 1. Each upload is rebuilt from its pixels, which removes GPS, camera details and other metadata. File names aren't kept. If you tick **Find public places near my photos**, the GPS position is used once first, as described below.
 2. The API stores that copy privately and checks it for faces, people, vehicles and street signs, buildings and known places, and readable text.
-3. You review the photos that passed and untick any you want to keep private. The API refuses to share a photo that was flagged.
+3. You review the photos that passed and untick any you want to keep private. The API refuses to share a photo that was flagged, except for influencers, who see each warning and tick the ones they want to include.
 4. Only the photos you approve go to BasePic, under neutral names such as `photo-1.jpg`.
 5. Anyone with the link sees those photos, titles and moods, and nothing about the ones left out.
 

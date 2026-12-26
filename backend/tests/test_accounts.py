@@ -796,6 +796,28 @@ def test_photo_web_joins_what_feels_alike_and_stays_private(visit):
     assert visit().get("/api/web").status_code == 401
 
 
+def test_influencers_choose_flagged_photos_and_nobody_else_can_match_them(visit):
+    star, fan = visit(), visit()
+    join(star, "influencer")
+    join(fan)
+    clear, flagged = upload(star, {}, jpeg()).json(), upload(star, {}, jpeg(RED)).json()
+    assert flagged["reasons"] == ["face"], "the warning still shows"
+    made = share(star, {}, [clear["id"], flagged["id"]])
+    assert made.status_code == 201 and made.json()["photos"] == 2
+    seen = fan.get(f"/api/shared/{made.json()['slug']}").json()["photos"]
+    assert len(seen) == 2 and not {"id", "reasons", "places"} & set(seen[0]), "visitors get nothing that ties a photo to other links"
+
+    # The photos stay out of everyone else's links, webs and place matches.
+    assert share(fan, {}, [flagged["id"]]).status_code == 404
+    own = upload(fan, {}, jpeg(RED)).json()
+    assert share(fan, {}, [own["id"]]).status_code == 422
+    assert fan.get("/api/web").json()["threads"] == []
+    place = star.post("/api/places/search", json={"name": "central"}).json()[0]["id"]
+    star.put(f"/api/photos/{clear['id']}/places/{place}")
+    assert upload(fan, {}, jpeg(), find_places="true").json()["places"] == []
+    assert upload(star, {}, jpeg(), find_places="true").json()["place_lookup"] == "found"
+
+
 def test_a_web_never_has_loose_pieces():
     pairs = [{"a": a, "b": b} for a, b in ("ab", "cd", "ac", "bd", "ad", "bc")]
     assert web.threads(pairs, 1) == pairs[:3]

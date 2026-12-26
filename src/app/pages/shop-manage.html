@@ -157,15 +157,19 @@
           <label class="field">{{ provider() === 'stripe' ? 'Secret or restricted key' : 'Access token' }} <input name="key" type="password" required minlength="10" autocomplete="off" data-testid="input-payment-key" /></label>
           @if (provider() === 'square') {
             <label class="field">Location ID <input name="location_id" required data-testid="input-location" /></label>
-            <label class="check"><input name="test" type="checkbox" /> This is a Sandbox token</label>
           }
-          <label class="field">Webhook secret (optional) <input name="webhook_secret" type="password" autocomplete="off" data-testid="input-webhook-secret" /><small>Payments still get confirmed without it, just a few minutes later.</small></label>
-          <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-payments">Save and check</button>
+          <label class="field">Webhook secret (optional) <input name="webhook_secret" type="password" autocomplete="off" data-testid="input-webhook-secret" /></label>
+          <div class="cluster field--wide">
+            <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-save-payments">Save and check</button>
+            @if (provider() === 'square') {
+              <label class="check"><input name="test" type="checkbox" /> This is a Sandbox token</label>
+            }
+          </div>
         </form>
         @if (mine.payments.provider) {
           <button type="button" class="link" [disabled]="work.busy()" (click)="removePayments()" data-testid="button-remove-payments">Disconnect payments</button>
         }
-        <p class="muted">Keys are stored encrypted and are never shown again.</p>
+        <p class="muted">Keys are stored encrypted and are never shown again. Without a webhook secret, payments still get confirmed, just a few minutes later.</p>
       </div>
     </details>
 

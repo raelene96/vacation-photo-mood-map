@@ -19,7 +19,7 @@ export interface WebItem {
             <path class="silk" [attr.d]="d" />
           }
           @for (line of lines(); track line.key) {
-            <path class="thread" [class.thread--lit]="lit() === line.a || lit() === line.b" [class.thread--dim]="lit() && lit() !== line.a && lit() !== line.b" [attr.d]="line.d" [attr.stroke-width]="1 + line.strength * 2.5" [style.--strength]="0.35 + line.strength * 0.5" />
+            <path class="thread" [class.thread--lit]="shown() === line.a || shown() === line.b" [class.thread--dim]="lit() && lit() !== line.a && lit() !== line.b" [attr.d]="line.d" [attr.stroke-width]="1 + line.strength * 2.5" [style.--strength]="0.35 + line.strength * 0.5" />
           }
         </svg>
         @for (spot of placed(); track spot.item.id) {
@@ -51,6 +51,7 @@ export interface WebItem {
       min-width: 0;
     }
     .scroller {
+      max-height: 100%;
       overflow: auto;
       border: 1px solid var(--color-border);
       border-radius: var(--radius-xl);
@@ -124,13 +125,21 @@ export class WebView implements OnInit, OnDestroy {
   /** The picture that's selected, or null when choosing one opens it instead. */
   readonly chosen = input<string | null>(null);
   readonly tallest = input(640);
+  /** Takes all the height it's given, instead of working one out from its width. */
+  readonly fill = input(false);
   readonly picked = output<string>();
   readonly pointed = output<string>();
 
   protected readonly lit = signal('');
+  /** Whose threads stand out: the picture being pointed at, or else the selected one. */
+  protected readonly shown = computed(() => this.lit() || this.chosen());
   private readonly room = signal(0);
+  private readonly roomTall = signal(0);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private readonly watcher = new ResizeObserver(([entry]) => this.room.set(Math.floor(entry.contentRect.width) - 2));
+  private readonly watcher = new ResizeObserver(([{ contentRect }]) => {
+    this.room.set(Math.floor(contentRect.width) - 2);
+    this.roomTall.set(Math.floor(contentRect.height) - 2);
+  });
 
   private readonly known = computed(() => new Map(this.items().map((item) => [item.id, item])));
   private readonly kept = computed(() => this.threads().filter(({ a, b }) => this.known().has(a) && this.known().has(b)));
@@ -140,7 +149,8 @@ export class WebView implements OnInit, OnDestroy {
   protected readonly size = computed(() => {
     const least = (this.layout().rings * 2 + 1) * 58;
     const width = Math.max(this.room(), least);
-    return { width, height: Math.max(Math.min(width, this.tallest(), 300 + this.layout().rings * 130), least) };
+    const height = this.fill() ? this.roomTall() : Math.min(width, this.tallest(), 300 + this.layout().rings * 130);
+    return { width, height: Math.max(height, least) };
   });
   protected readonly thumb = computed(() => {
     const { width, height } = this.size();

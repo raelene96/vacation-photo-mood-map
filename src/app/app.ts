@@ -4,6 +4,7 @@ import { Component, computed, HostListener, inject, OnInit, signal } from '@angu
 import { Album, PlaceLookup, SharedAlbum } from './album';
 import { AccountDialog } from './account-dialog';
 import { Api } from './api';
+import { GoodThings } from './good-things';
 import { LinksMenu } from './links-menu';
 import { describeReasons, Mood, PhotoItem } from './models';
 import { NearbyPlaces } from './nearby-places';
@@ -18,7 +19,7 @@ import { TasksPage } from './pages/tasks-page';
 import { TermsPage } from './pages/terms-page';
 import { Pet } from './pet';
 import { PhotoPlaces } from './photo-places';
-import { PhotoWeb } from './photo-web';
+import { PhotoWeb, PreviewWeb } from './photo-web';
 import { ProductList } from './product-list';
 import { Purchases } from './purchases';
 import { Reels } from './reels';
@@ -56,6 +57,7 @@ interface MoodOption {
     AccountPage,
     AdminPage,
     CommonModule,
+    GoodThings,
     LifePage,
     LinksMenu,
     NearbyPlaces,
@@ -63,6 +65,7 @@ interface MoodOption {
     Pet,
     PhotoPlaces,
     PhotoWeb,
+    PreviewWeb,
     ProductList,
     Purchases,
     Reels,
@@ -226,6 +229,13 @@ export class App implements OnInit {
     }
   });
 
+  /** What fills the space beside an opened photo. Someone else's photos never join a visitor's web. */
+  protected readonly beside = computed<'join' | 'web' | ''>(() => {
+    if (!this.api.enabled || !this.session.ready()) return '';
+    if (!this.session.user()) return 'join';
+    return this.view() === 'shared' || this.session.user()!.role === 'admin' ? '' : 'web';
+  });
+
   protected selectedMood: Mood | 'all' = 'all';
   protected selectedPhoto: PhotoItem | null = null;
   protected theme: Theme = 'light';
@@ -282,6 +292,10 @@ export class App implements OnInit {
   protected openPhoto(photo: PhotoItem): void {
     this.selectedPhoto = photo;
     this.confirmingDelete.set(false);
+  }
+
+  protected photoId(photo: PhotoItem): string {
+    return String(photo.id);
   }
 
   protected closePhoto(): void {

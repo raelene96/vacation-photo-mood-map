@@ -17,7 +17,7 @@ import { Component } from '@angular/core';
       <h2>How the site protects that</h2>
       <ul>
         <li>Kindness is the default. Albums are private until you share them, and the site never ranks people.</li>
-        <li>Photos are checked for faces, people, buildings and text before they can be shared. The check can miss things, so look at each photo too.</li>
+        <li>Photos are checked for faces, people, buildings and text before they can be shared. The check can miss things, so look at each photo too. Influencers can choose to share a photo with a warning, one by one, and need the okay of anyone recognizable in it.</li>
         <li>Traveler accounts never show a name, email or other contact detail to other people.</li>
         <li>Your live location is rounded to about 1 km before it leaves your device, and it isn’t stored. A photo’s location is read only if you ask for places near it, then discarded.</li>
         <li>Passwords are stored only as slow, salted hashes. Every request checks that your sign-in is still valid, and signing out ends it at once.</li>

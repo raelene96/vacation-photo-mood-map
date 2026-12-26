@@ -152,12 +152,6 @@
         <div>
           <p class="eyebrow">Mood map</p>
           <h2 id="mood-title">Choose the emotional route</h2>
-          @if (api.enabled && session.ready() && !session.user() && !invited()) {
-            <div class="join" data-testid="section-join">
-              <p>Make your own shareable albums, whether you’re a traveler, craft shop, influencer or NFT owner.</p>
-              <button class="btn btn--primary" type="button" (click)="signingIn.set(true)" data-testid="button-open-sign-in">Sign in</button>
-            </div>
-          }
         </div>
 
         <div class="mood-list" role="list" aria-label="Photo mood filters">
@@ -242,6 +236,8 @@
   }
 </main>
 
+<app-good-things />
+
 <footer class="site-footer">
   <p>Peace and love in the internet. <a href="#terms" data-testid="link-terms">Terms of service</a> <span class="contact" data-testid="text-contact">hello @ travelmoodmap . com</span></p>
 </footer>
@@ -267,7 +263,7 @@
         @if (photo.reasons; as reasons) {
           <div>
             <dt>Sharing</dt>
-            <dd class="plain" data-testid="text-sharing-status">{{ reasons.length ? describeReasons(reasons) + ', so it’s left out of shared links.' : 'Ready to share' }}</dd>
+            <dd class="plain" data-testid="text-sharing-status">{{ reasons.length ? describeReasons(reasons) + (session.user()?.role === 'influencer' ? '. It’s shared only if you tick it.' : ', so it’s left out of shared links.') : 'Ready to share' }}</dd>
           </div>
         }
       </dl>
@@ -284,6 +280,18 @@
       }
     </div>
   </aside>
+  @if (beside(); as show) {
+    <div class="detail-beside" data-testid="section-beside-photo">
+      @if (show === 'join') {
+        <div class="join" data-testid="section-join">
+          <p>Make your own shareable albums, whether you’re a traveler, craft shop, influencer or NFT owner.</p>
+          <button class="btn btn--primary" type="button" (click)="signingIn.set(true)" data-testid="button-join">Sign in</button>
+        </div>
+      } @else {
+        <app-preview-web [current]="photoId(photo)" (opened)="openPhoto($event)" />
+      }
+    </div>
+  }
 </section>
 
 @if (sharing()) {

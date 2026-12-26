@@ -320,7 +320,7 @@ def register_routes(app: FastAPI) -> None:
                     ),
                 ).fetchone()
                 if background is not None:
-                    places = _recognise(conn, background)
+                    places = _recognise(conn, background, workspace)
                     lookup = "found" if places else lookup
                 else:
                     _save_places(conn, places)
@@ -348,12 +348,17 @@ def register_routes(app: FastAPI) -> None:
                 lookup = "unavailable"
         return lookup, [], app.state.vision.background(photo)
 
-    def _recognise(conn, background) -> list[str]:
-        """The recommended place whose background looks most like this one, if any is close."""
+    def _recognise(conn, background, workspace: UUID) -> list[str]:
+        """The recommended place whose background looks most like this one, if any is close.
+
+        An influencer's photos are only compared with their own, so nobody else's can be matched to them.
+        """
         row = conn.execute(
-            """SELECT place_id, 1 - (background <=> %s) AS similarity FROM photo_places
-               WHERE recommended AND background IS NOT NULL ORDER BY background <=> %s LIMIT 1""",
-            (background, background),
+            """SELECT place_id, 1 - (background <=> %s) AS similarity FROM photo_places JOIN photos p ON p.id = photo_id
+               WHERE recommended AND background IS NOT NULL AND (p.workspace_id = %s OR NOT EXISTS
+                   (SELECT 1 FROM users u WHERE u.workspace_id = p.workspace_id AND u.role = 'influencer'))
+               ORDER BY background <=> %s LIMIT 1""",
+            (background, workspace, background),
         ).fetchone()
         return [row["place_id"]] if row and row["similarity"] >= SAME_PLACE_SIMILARITY else []
 
@@ -483,7 +488,8 @@ def register_routes(app: FastAPI) -> None:
             ).fetchall()
         if len(rows) != len(ids):
             raise HTTPException(404, "One of those photos no longer exists.")
-        if any(row["reasons"] for row in rows):
+        # Influencers see the warnings and tick each flagged photo themselves.
+        if any(row["reasons"] for row in rows) and not (user and user["role"] == "influencer"):
             raise HTTPException(422, "A photo that may show a person, place or readable text can't be shared.")
 
         # Counted per account, or per visitor without one, so people sharing a network don't use up each other's links.

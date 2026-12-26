@@ -42,13 +42,15 @@ Refunds use the shop's own balance. If a refund fails it is retried and shown to
 
 Page previews come from Open Graph data and `yt-dlp`. YouTube and TikTok pages list their videos. Instagram lists them only through its official API, for professional accounts with a token that [lasts 60 days](https://feedframer.com/docs/instagram-api). For other sites, paste video links by hand. The player keeps at most 5 previews in the visitor's browser and loads the next one on each side in advance. Videos open on their own site.
 
+Influencers can share photos that have a privacy warning. Those start unticked for every link. A shared album gives visitors no photo IDs or warnings, and an influencer's photos are never used to match places in anyone else's photos.
+
 ## Pet
 
 Python turns the account's icon into a 3D model with `trimesh`. A CLIP comparison decides whether the picture shows something living. Living icons get arms and legs and walk. Round icons roll. pgvector averages the photos in your album, or the shared album you're viewing, to set its pace and mood. Clicking it stops it and opens your visited links, grouped by who shared them. It also gives each account type a first-time tour.
 
 ## Photo web and links web
 
-Signed-in people see their own photos as a spider web. pgvector finds each photo's three closest neighbours, then adds the strongest threads needed so no group hangs loose. Bolder threads mean closer photos. With two or more open links, a second web joins the shared albums by their average photo, and names the pair of photos that brings two albums closest. It shows the 13 newest links. Both are left out of shared albums, so visitors never see them.
+Signed-in people see their own photos as a spider web. pgvector finds each photo's three closest neighbours, then adds the strongest threads needed so no group hangs loose. Bolder threads mean closer photos. With two or more open links, a second web joins the shared albums by their average photo, and names the pair of photos that brings two albums closest. It shows the 13 newest links. The photo web also fills the space beside an opened photo, and signed-out visitors see a sign-in prompt there instead. Both webs are left out of shared albums, so visitors never see them.
 
 ## Security
 
