@@ -18,6 +18,7 @@ import { TasksPage } from './pages/tasks-page';
 import { TermsPage } from './pages/terms-page';
 import { Pet } from './pet';
 import { PhotoPlaces } from './photo-places';
+import { PhotoWeb } from './photo-web';
 import { ProductList } from './product-list';
 import { Purchases } from './purchases';
 import { Reels } from './reels';
@@ -61,6 +62,7 @@ interface MoodOption {
     Notes,
     Pet,
     PhotoPlaces,
+    PhotoWeb,
     ProductList,
     Purchases,
     Reels,
@@ -199,6 +201,8 @@ export class App implements OnInit {
     const role = this.session.user()?.role;
     return role && (name === 'account' || OWNED[name] === role) ? name : 'closed';
   });
+  /** True on anything someone was sent: a shared album, or a shop's page. */
+  protected readonly invited = computed(() => /^(share|shop|sold)=/.test(this.address()));
   protected readonly shopSlug = computed(() => this.address().split('=')[1]?.split('&')[0] ?? '');
   protected readonly orderId = computed(() => /&order=([\w-]+)/.exec(this.address())?.[1] ?? '');
 

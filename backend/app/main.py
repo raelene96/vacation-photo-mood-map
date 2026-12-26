@@ -26,7 +26,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from . import accounts, admin, chores, jobs, life, pets, shop, social
+from . import accounts, admin, chores, jobs, life, pets, shop, social, web
 from .basepic import BasePic, BasePicError
 from .config import Settings
 from .images import SHARED_EDGE, BadImage, clean, gps, to_jpeg
@@ -161,7 +161,7 @@ def create_app(
         allow_headers=["Authorization", "Content-Type"],
     )
     register_routes(app)
-    for module in (accounts, chores, shop, social, life, pets, admin):
+    for module in (accounts, chores, shop, social, life, pets, web, admin):
         app.include_router(module.router)
     if settings.web_dir.is_dir():  # the built website, on the same address as the API
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True))

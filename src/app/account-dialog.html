@@ -24,9 +24,14 @@
             <button type="button" class="link" (click)="go('forgot')" data-testid="button-forgot">Forgot password</button>
           </div>
         </form>
-        <h3>Or use your wallet</h3>
-        <ng-container [ngTemplateOutlet]="walletList" />
-        <p class="muted">New here? <button type="button" class="link" (click)="go('new')" data-testid="button-new-account">Create an account</button></p>
+        <section class="stack part">
+          <h3>New here?</h3>
+          <button type="button" class="btn" (click)="go('new')" data-testid="button-new-account">Create an account</button>
+        </section>
+        <section class="stack part">
+          <h3>Or use your wallet</h3>
+          <ng-container [ngTemplateOutlet]="walletList" />
+        </section>
       }
 
       @case ('new') {

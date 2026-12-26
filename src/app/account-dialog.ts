@@ -18,6 +18,12 @@ type NewRole = 'regular' | 'craft' | 'influencer' | 'nft';
     fieldset {
       border: 0;
     }
+    .part {
+      gap: var(--space-3);
+      justify-items: start;
+      border-top: 1px solid var(--color-divider);
+      padding-top: var(--space-4);
+    }
     .wallet {
       gap: var(--space-2);
     }

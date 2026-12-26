@@ -22,11 +22,12 @@ import pytest
 import trimesh
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
+from PIL import Image
 from solders.keypair import Keypair
 from solders.transaction import Transaction
 from test_api import DATABASE, RED, FakeBasePic, FakeVision, FakeWikidata, jpeg, make_app, new_album, share, upload
 
-from app import jobs, security, shop, social, solana
+from app import jobs, pets, security, shop, social, solana, web
 
 PASSWORD = "correct horse battery"
 SHOP = {
@@ -311,6 +312,29 @@ def test_password_reset_link_works_once(visit, monkeypatch):
     assert browser.post("/api/password/reset", json={"token": token, "password": "another long one"}).status_code == 200
     assert browser.post("/api/password/reset", json={"token": token, "password": "another long one"}).status_code == 410
     assert browser.post("/api/login", json={"email": "regular@example.com", "password": "another long one"}).status_code == 200
+
+
+def test_email_confirmation_is_off_until_the_admin_turns_it_on(visit, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.accounts.send_mail", lambda app, to, subject, body: sent.append(body))
+    browser = visit()
+    vault = browser.app.state.vault
+    for key, value in {"smtp_host": "mail.test", "mail_from": "hi@example.com"}.items():
+        sql("INSERT INTO site_settings (key, value) VALUES (%s, %s)", key, vault.lock(value))
+    join(browser)
+    assert not sent and not browser.get("/api/session").json()["confirm_email"]
+    assert browser.post("/api/email/resend").status_code == 409
+
+    boss = visit()
+    make_admin(boss)
+    assert boss.put("/api/admin/settings/confirm_email", json={"value": "maybe"}).status_code == 422
+    assert boss.put("/api/admin/settings/confirm_email", json={"value": "on"}).status_code == 200
+    late = visit()
+    join(late, email="late@example.com")
+    token = re.search(r"#verify=(\S+)", sent[0])[1]
+    assert late.get("/api/session").json()["confirm_email"] and browser.post("/api/email/resend").status_code == 200
+    assert late.post("/api/email/verify", json={"token": token}).status_code == 200
+    assert late.get("/api/session").json()["user"]["email_verified"]
 
 
 def test_five_links_an_hour_for_each_person_even_after_deleting(visit):
@@ -718,6 +742,63 @@ def test_pet_model_has_the_right_parts(visit):
     assert pet.geometry["body"].visual.material.baseColorTexture.size == (512, 512)
     browser.put("/api/pet", json={"toured": True})
     assert browser.get("/api/session").json()["user"]["pet"]["toured"]
+
+
+def test_pet_limbs_carry_the_icons_own_colours():
+    """Left side red, right side blue: each arm belongs to its side and meets the body in the same colour."""
+    icon = Image.new("RGB", (512, 512), (220, 40, 40))
+    icon.paste((40, 60, 220), (256, 0, 512, 512))
+    scene = trimesh.load(io.BytesIO(pets.render(icon, "limbed")), file_type="glb")
+    left, right = (np.asarray(scene.geometry[name].visual.material.baseColorTexture)[..., :3].astype(int) for name in ("arm_left", "arm_right"))
+    assert np.abs(left[0] - (220, 40, 40)).max() < 12 and np.abs(right[0] - (40, 60, 220)).max() < 12
+    assert np.ptp(left, axis=0).max() > 40, "the colours blend along the arm"
+    assert np.abs(np.diff(left, axis=0)).max() < 25, "without hard edges"
+
+
+def test_old_pets_are_remade_at_the_next_visit(visit):
+    browser = visit()
+    me = join(browser)
+    sql("UPDATE pets SET shapes = '1', version = 'old', model = 'x', hidden = true WHERE user_id = %s", me["id"])
+    pet = browser.get("/api/session").json()["user"]["pet"]
+    assert pet == me["pet"] | {"hidden": True} and len(browser.get("/api/pet/model").content) > 1000
+
+
+def _place(photo_id, *direction):
+    vector = np.zeros(512)
+    vector[: len(direction)] = direction
+    sql("UPDATE photos SET embedding = %s::vector WHERE id = %s", str(vector.tolist()), photo_id)
+
+
+def test_photo_web_joins_what_feels_alike_and_stays_private(visit):
+    browser, stranger = visit(), visit()
+    join(browser, email="one@example.com")
+    join(stranger, email="two@example.com")
+    assert browser.get("/api/web").json() == {"threads": [], "albums": [], "album_threads": []}
+    beach, sand, wood, moss = ids = [upload(browser, {}, jpeg()).json()["id"] for _ in range(4)]
+    for photo, direction in zip(ids, [(1, 0), (1, 0.1), (0, 1), (0.1, 1)]):
+        _place(photo, *direction)
+    found = browser.get("/api/web").json()["threads"]
+    assert {found[0]["a"], found[0]["b"]} == {beach, sand} or {found[0]["a"], found[0]["b"]} == {wood, moss}
+    assert {end for thread in found for end in (thread["a"], thread["b"])} == set(ids)
+    assert [t["alike"] for t in found] == sorted((t["alike"] for t in found), reverse=True)
+
+    one, two, three = (share(browser, {}, photos).json()["slug"] for photos in ([beach], [sand, wood], [wood, moss]))
+    seen = browser.get("/api/web").json()
+    assert [album["slug"] for album in seen["albums"]] == [three, two, one] and seen["albums"][0]["cover"] == wood
+    pair = next(t for t in seen["album_threads"] if {t["a"], t["b"]} == {one, two})
+    assert {pair["photo_a"], pair["photo_b"]} == {beach, sand}, "the photos that tie the two together"
+    pair = next(t for t in seen["album_threads"] if {t["a"], t["b"]} == {two, three})
+    assert pair["in_both"] == 1
+
+    browser.delete(f"/api/shares/{one}")
+    assert one not in str(browser.get("/api/web").json())
+    assert stranger.get("/api/web").json() == {"threads": [], "albums": [], "album_threads": []}
+    assert visit().get("/api/web").status_code == 401
+
+
+def test_a_web_never_has_loose_pieces():
+    pairs = [{"a": a, "b": b} for a, b in ("ab", "cd", "ac", "bd", "ad", "bc")]
+    assert web.threads(pairs, 1) == pairs[:3]
 
 
 def test_pet_moves_like_the_album_and_remembers_links(visit):

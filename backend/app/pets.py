@@ -30,7 +30,7 @@ log = logging.getLogger("moodmap")
 router = APIRouter(prefix="/api")
 
 ASSETS = Path(__file__).parent / "assets"
-MODEL_VERSION = "1"  # raise this to rebuild every pet after changing the shapes below
+MODEL_VERSION = "2"  # raise this after changing the shapes below, and each pet is remade at its owner's next visit
 
 
 class PetEdit(BaseModel):
@@ -64,26 +64,57 @@ def _body(icon: Image.Image) -> trimesh.Trimesh:
     )
 
 
-def _limb(length: float, radius: float, color: tuple[int, int, int], end: float) -> trimesh.Trimesh:
-    """A rounded limb hanging down from its joint at the origin, with a hand or foot."""
+def _limb(length: float, radius: float, colors: Image.Image, end: float) -> trimesh.Trimesh:
+    """A rounded limb hanging down from its joint at the origin, with a hand or foot.
+
+    The top of `colors` wraps the joint and the bottom wraps the hand or foot.
+    """
     bone = trimesh.creation.capsule(height=length, radius=radius, count=(16, 16))
     bone.apply_transform(rotation_matrix(np.pi / 2, (1, 0, 0)))
     bone.apply_translation((0, -max(bone.bounds[1][1], 0), 0))
+    # A capsule has no points between its ends, so the colours need some added to follow.
+    bone = bone.subdivide().subdivide()
     tip = trimesh.creation.icosphere(subdivisions=2, radius=radius * end)
     tip.apply_translation((0, bone.bounds[0][1] + radius * 0.6, radius * 0.35))
     limb = trimesh.util.concatenate([bone, tip])
-    limb.visual = trimesh.visual.TextureVisuals(
-        material=PBRMaterial(baseColorFactor=[*color, 255], metallicFactor=0.0, roughnessFactor=0.7)
-    )
+    low, high = limb.bounds
+    across = 0.5 + limb.vertices[:, 0] / (high[0] - low[0]) * 0.96
+    along = (limb.vertices[:, 1] - low[1]) / (high[1] - low[1]) * 0.96 + 0.02
+    limb.visual = TextureVisuals(uv=np.column_stack([across, along]), material=_material(colors))
     return limb
 
 
-def _limb_color(icon: Image.Image) -> tuple[int, int, int]:
-    """The icon's strongest colour, so the limbs belong to it."""
-    small = np.asarray(icon.resize((32, 32))).reshape(-1, 3).astype(float)
-    spread = small.max(axis=1) - small.min(axis=1)
-    middle = np.average(small, axis=0, weights=spread**2 + 1)
-    return tuple(int(v) for v in np.clip(middle * 0.85, 40, 215))
+def _limb_colors(icon: Image.Image, joint: tuple[float, float], inward: tuple[float, float]) -> Image.Image:
+    """The icon's own colours for one limb, as a small soft picture.
+
+    It starts with exactly what the body shows at the joint, then moves towards the middle of the
+    icon, so the limb looks like the body's colours flowing into it. Plain backgrounds count for
+    less than colour on the way, so a small bright subject isn't lost on a white one.
+    """
+    side = 128
+    pixels = np.asarray(icon.resize((side, side)), dtype=float)
+    weight = (np.ptp(pixels, axis=2) / 255)[..., None] ** 2 + 0.004
+    soft = _blur(pixels, 4)
+    vivid = _blur(pixels * weight, 9) / _blur(weight, 9)
+
+    t, across = np.meshgrid(np.linspace(0, 1, 64), np.linspace(-0.3, 0.3, 32), indexing="ij")
+    x = joint[0] + inward[0] * t + (across if inward[1] else 0)
+    y = joint[1] + inward[1] * t + (across if inward[0] else 0)
+    column = np.clip((0.5 + x * 0.49) * side, 0, side - 1).astype(int)
+    row = np.clip((0.5 - y * 0.49) * side, 0, side - 1).astype(int)
+    share = np.clip(t * 2.5, 0, 1)[..., None]
+    mixed = soft[row, column] * (1 - share) + vivid[row, column] * share
+    return Image.fromarray(np.clip(mixed, 0, 255).astype(np.uint8))
+
+
+def _blur(values: np.ndarray, radius: int) -> np.ndarray:
+    """Three box blurs in each direction, which is close to a Gaussian."""
+    kernel = np.ones(radius * 2 + 1) / (radius * 2 + 1)
+    for _ in range(3):
+        for axis in (0, 1):
+            pad = [(radius, radius) if i == axis else (0, 0) for i in range(3)]
+            values = np.apply_along_axis(np.convolve, axis, np.pad(values, pad, mode="edge"), kernel, "valid")
+    return values
 
 
 def render(icon: Image.Image, body: str) -> bytes:
@@ -92,14 +123,15 @@ def render(icon: Image.Image, body: str) -> bytes:
     scene = trimesh.Scene()
     scene.add_geometry(_body(icon), node_name="body", geom_name="body")
     if body == "limbed":
-        color = _limb_color(icon)
-        joints = {
-            "arm_left": ((-0.9, 0.12, 0), _limb(0.45, 0.11, color, 1.5)), "arm_right": ((0.9, 0.12, 0), _limb(0.45, 0.11, color, 1.5)),
-            "leg_left": ((-0.36, -0.86, 0), _limb(0.3, 0.13, color, 1.6)), "leg_right": ((0.36, -0.86, 0), _limb(0.3, 0.13, color, 1.6)),
+        # Where each limb joins, how far its colours reach into the icon, and its length, width and tip.
+        limbs = {
+            "arm_left": ((-0.9, 0.12), (0.8, 0), 0.45, 0.11, 1.5), "arm_right": ((0.9, 0.12), (-0.8, 0), 0.45, 0.11, 1.5),
+            "leg_left": ((-0.36, -0.86), (0, 0.8), 0.3, 0.13, 1.6), "leg_right": ((0.36, -0.86), (0, 0.8), 0.3, 0.13, 1.6),
         }
-        for name, (place, mesh) in joints.items():
+        for name, (joint, inward, length, radius, end) in limbs.items():
+            mesh = _limb(length, radius, _limb_colors(icon, joint, inward), end)
             matrix = np.eye(4)
-            matrix[:3, 3] = place
+            matrix[:3, 3] = (*joint, 0)
             scene.add_geometry(mesh, node_name=name, geom_name=name, transform=matrix)
     return scene.export(file_type="glb")
 
@@ -133,10 +165,16 @@ def build(app, conn, user: dict) -> None:
     version = hashlib.sha256(MODEL_VERSION.encode() + body.encode() + icon.tobytes()).hexdigest()[:16]
     model = render(icon, body)
     conn.execute(
-        """INSERT INTO pets (user_id, body, model, version) VALUES (%s, %s, %s, %s) ON CONFLICT (user_id)
-           DO UPDATE SET body = EXCLUDED.body, model = EXCLUDED.model, version = EXCLUDED.version""",
-        (user["id"], body, model, version),
+        """INSERT INTO pets (user_id, body, model, version, shapes) VALUES (%s, %s, %s, %s, %s) ON CONFLICT (user_id)
+           DO UPDATE SET body = EXCLUDED.body, model = EXCLUDED.model, version = EXCLUDED.version, shapes = EXCLUDED.shapes""",
+        (user["id"], body, model, version, MODEL_VERSION),
     )
+
+
+def refresh(app, conn, user: dict) -> None:
+    """Remake a pet that was built before the shapes last changed."""
+    if conn.execute("SELECT 1 FROM pets WHERE user_id = %s AND shapes <> %s", (user["id"], MODEL_VERSION)).fetchone():
+        build(app, conn, user)
 
 
 def use_builtin_icon(app, conn, user_id: UUID, name: Literal["jupiter"]) -> UUID:
