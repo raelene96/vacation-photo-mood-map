@@ -98,8 +98,7 @@
 }
 
 .site-footer {
-  border-top: 1px solid var(--color-border);
-  padding: var(--space-8) var(--space-4) 9rem;
+  padding: var(--space-4) var(--space-4) 9rem;
   color: var(--color-text-muted);
   font-size: var(--text-sm);
   text-align: center;
@@ -109,18 +108,6 @@
   margin-left: var(--space-3);
   opacity: 0.85;
   white-space: nowrap;
-}
-
-.join {
-  display: grid;
-  gap: var(--space-3);
-  justify-items: start;
-  margin-top: var(--space-5);
-}
-
-.join p {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
 }
 
 .socials {
@@ -489,14 +476,17 @@ app-nearby-places,
   z-index: 50;
   display: grid;
   grid-template-columns: 1fr minmax(20rem, 44rem);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .detail-backdrop__scrim {
+  grid-area: 1 / 1;
   width: 100%;
   background: color-mix(in oklab, var(--color-bg) 52%, black);
 }
 
 .detail-panel {
+  grid-area: 1 / 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
@@ -504,6 +494,38 @@ app-nearby-places,
   border-left: 1px solid var(--color-border);
   background: var(--color-surface);
   box-shadow: var(--shadow-lg);
+}
+
+/* Comes after the photo for screen readers, and sits to its left on wide screens. */
+.detail-beside {
+  z-index: 1;
+  grid-area: 1 / 1;
+  min-width: 0;
+  background: var(--color-bg);
+  padding: var(--space-6);
+  pointer-events: none; /* clicking the empty part still closes the photo */
+}
+
+.detail-beside app-preview-web,
+.join button {
+  pointer-events: auto;
+}
+
+.join {
+  display: grid;
+  gap: var(--space-5);
+  justify-items: center;
+  align-content: center;
+  height: 100%;
+  text-align: center;
+}
+
+.join p {
+  max-width: 26ch;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  letter-spacing: -0.02em;
+  line-height: 1.35;
 }
 
 .detail-close {
@@ -586,8 +608,32 @@ dd.plain {
     grid-template-columns: 1fr;
   }
 
+  .detail-backdrop {
+    grid-template-rows: auto;
+    align-content: start;
+    overflow: auto;
+    background: var(--color-surface);
+  }
+
   .detail-backdrop__scrim {
     display: none;
+  }
+
+  .detail-panel {
+    grid-area: auto;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .detail-beside {
+    grid-area: auto;
+    height: 30rem;
+  }
+
+  .detail-beside:has(.join) {
+    height: auto;
+    padding-block: var(--space-10);
   }
 }
 

@@ -342,6 +342,14 @@ select {
   list-style: none;
 }
 
+.fold ol {
+  padding-left: 1.4em;
+}
+
+.fold code {
+  overflow-wrap: anywhere;
+}
+
 .rows > li {
   border-top: 1px solid var(--color-divider);
   padding-block: var(--space-3);

@@ -1,8 +1,9 @@
-import { Component, computed, effect, inject, output, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, Injectable, input, output, signal, untracked } from '@angular/core';
 
 import { Album } from './album';
 import { Api } from './api';
 import { Mood, PhotoItem } from './models';
+import { Session } from './session';
 import { date } from './ui';
 import { Thread } from './web-layout';
 import { WebItem, WebView } from './web-view';
@@ -25,6 +26,43 @@ interface Web {
   threads: Thread[];
   albums: SharedAlbumSpot[];
   album_threads: AlbumThread[];
+}
+
+/** The signed-in person's own web. The page and the photo preview draw the same one. */
+@Injectable({ providedIn: 'root' })
+export class PhotoWebs {
+  private readonly api = inject(Api);
+  private readonly album = inject(Album);
+  private readonly session = inject(Session);
+
+  readonly web = signal<Web | null>(null);
+
+  readonly byId = computed(() => new Map(this.album.photos().map((photo) => [String(photo.id), photo])));
+  /** Only photos the web already knows, so new ones appear together with their threads. */
+  readonly photos = computed<WebItem[]>(() => {
+    const joined = new Set(this.web()?.threads.flatMap(({ a, b }) => [a, b]));
+    return [...this.byId()].filter(([id]) => joined.has(id)).map(([id, photo]) => ({ id, src: photo.src, label: photo.title }));
+  });
+  /** Changes only when a photo or link is added or removed. */
+  private readonly contents = computed(() => (this.session.user() ? [...this.byId().keys(), ...this.album.shares().map((share) => share.slug)].join() : ''));
+
+  constructor() {
+    // Several uploads in a row are drawn once, shortly after the last one.
+    effect((onCleanup) => {
+      const contents = this.contents();
+      let current = true;
+      const timer = setTimeout(async () => {
+        const web = contents ? await this.api.request<Web>('GET', '/api/web').catch(() => null) : null;
+        if (current) {
+          this.web.set(web);
+        }
+      }, untracked(this.web) ? 500 : 0);
+      onCleanup(() => {
+        current = false;
+        clearTimeout(timer);
+      });
+    });
+  }
 }
 
 /** A signed-in person's photos, then their shared albums, joined by how alike they feel. */
@@ -130,20 +168,15 @@ interface Web {
   `,
 })
 export class PhotoWeb {
-  private readonly api = inject(Api);
-  private readonly album = inject(Album);
+  private readonly webs = inject(PhotoWebs);
   readonly opened = output<PhotoItem>();
 
   protected readonly date = date;
-  protected readonly web = signal<Web | null>(null);
+  protected readonly web = this.webs.web;
+  protected readonly photos = this.webs.photos;
+  private readonly byId = this.webs.byId;
   protected readonly chosen = signal('');
 
-  private readonly byId = computed(() => new Map(this.album.photos().map((photo) => [String(photo.id), photo])));
-  /** Only photos the web already knows, so new ones appear together with their threads. */
-  protected readonly photos = computed<WebItem[]>(() => {
-    const joined = new Set(this.web()?.threads.flatMap(({ a, b }) => [a, b]));
-    return [...this.byId()].filter(([id]) => joined.has(id)).map(([id, photo]) => ({ id, src: photo.src, label: photo.title }));
-  });
   private readonly shared = computed(() => (this.web()?.albums ?? []).filter((album) => this.byId().has(album.cover)));
   protected readonly albums = computed<WebItem[]>(() =>
     this.shared().map((album) => ({ id: album.slug, src: this.byId().get(album.cover)!.src, label: `${this.name(album)}, shared ${date(album.created_at)}` })),
@@ -163,27 +196,6 @@ export class PhotoWeb {
     return album && mine && theirs ? { album, mine, theirs, both: link.in_both } : null;
   });
 
-  /** Changes only when a photo or link is added or removed. */
-  private readonly contents = computed(() => [...this.byId().keys(), ...this.album.shares().map((share) => share.slug)].join());
-
-  constructor() {
-    // Several uploads in a row are drawn once, shortly after the last one.
-    effect((onCleanup) => {
-      const contents = this.contents();
-      let current = true;
-      const timer = setTimeout(async () => {
-        const web = contents ? await this.api.request<Web>('GET', '/api/web').catch(() => null) : null;
-        if (current) {
-          this.web.set(web);
-        }
-      }, untracked(this.web) ? 500 : 0);
-      onCleanup(() => {
-        current = false;
-        clearTimeout(timer);
-      });
-    });
-  }
-
   protected name(album: SharedAlbumSpot): string {
     return album.mood === 'all' ? 'full album' : `${album.mood} album`;
   }
@@ -191,4 +203,44 @@ export class PhotoWeb {
   protected open(id: string): void {
     this.opened.emit(this.byId().get(id)!);
   }
+}
+
+/** The same photo web beside an opened photo. Picking another photo opens that one instead. */
+@Component({
+  selector: 'app-preview-web',
+  imports: [WebView],
+  template: `
+    @if (webs.photos().length > 1) {
+      <h2>How your memories connect</h2>
+      <app-web-view kind="preview-web" [items]="webs.photos()" [threads]="webs.web()!.threads" [chosen]="current()" [fill]="true" (picked)="opened.emit(webs.byId().get($event)!)" />
+    } @else if (webs.byId().size < 2) {
+      <p class="muted" data-testid="text-web-empty">Add two or more photos and they’ll connect here in a web.</p>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      height: 100%;
+    }
+    h2 {
+      font-family: var(--font-display);
+      font-size: var(--text-lg);
+      letter-spacing: -0.02em;
+    }
+    app-web-view {
+      flex: 1;
+      min-height: 0;
+    }
+    p {
+      margin: auto;
+    }
+  `,
+})
+export class PreviewWeb {
+  protected readonly webs = inject(PhotoWebs);
+  /** The photo that's open now. */
+  readonly current = input.required<string>();
+  readonly opened = output<PhotoItem>();
 }

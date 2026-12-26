@@ -24,7 +24,7 @@
   }
 
   <section aria-labelledby="clear-title">
-    <h3 id="clear-title">Ready to share ({{ chosen().length }})</h3>
+    <h3 id="clear-title">Ready to share ({{ ready().length }})</h3>
     @if (clear().length) {
       <p>The privacy check can miss things. Look at each photo and untick any you want to keep private.</p>
       <ul>
@@ -41,18 +41,33 @@
         }
       </ul>
     } @else {
-      <p data-testid="text-nothing-clear">None of your photos passed the privacy check, so there is nothing to share yet.</p>
+      <p data-testid="text-nothing-clear">None of your photos passed the privacy check{{ mayInclude ? '. You can still pick from the ones below' : ', so there is nothing to share yet' }}.</p>
     }
   </section>
 
   @if (leftOut().length) {
     <section aria-labelledby="left-out-title">
-      <h3 id="left-out-title">Left out ({{ leftOut().length }})</h3>
+      @if (mayInclude) {
+        <h3 id="left-out-title">Needs your OK ({{ leftOut().length }})</h3>
+        <p data-testid="text-include-warning">These stay out unless you tick them. Anyone with the link will see what’s named under each photo, so check that the people in it are happy to be shown.</p>
+      } @else {
+        <h3 id="left-out-title">Left out ({{ leftOut().length }})</h3>
+      }
       <ul>
         @for (photo of leftOut(); track photo.id) {
-          <li class="left-out" data-testid="item-left-out">
-            <img [src]="photo.src" [alt]="photo.title" width="240" height="180" />
-            <span>{{ describeReasons(photo.reasons ?? []) }}</span>
+          <li [class.left-out]="!included().has(photo.id)" data-testid="item-left-out">
+            @if (mayInclude) {
+              <label>
+                <img [src]="photo.src" [alt]="photo.title" width="240" height="180" />
+                <span>
+                  <input type="checkbox" [checked]="included().has(photo.id)" [disabled]="busy()" (change)="include(photo)" [attr.data-testid]="'checkbox-include-' + photo.id" />
+                  {{ describeReasons(photo.reasons ?? []) }}
+                </span>
+              </label>
+            } @else {
+              <img [src]="photo.src" [alt]="photo.title" width="240" height="180" />
+              <span>{{ describeReasons(photo.reasons ?? []) }}</span>
+            }
           </li>
         }
       </ul>
