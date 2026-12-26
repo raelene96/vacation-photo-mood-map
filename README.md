@@ -4,6 +4,7 @@ An Angular web app for turning vacation photos into a mood-based gallery. With t
 
 - [How it works](docs/DESIGN.md)
 - [Put it online with Ubuntu and Cloudflare](docs/DEPLOY.md)
+- [Set up or move the database](docs/DATABASE.md)
 
 ## Features
 

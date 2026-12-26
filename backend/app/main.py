@@ -88,7 +88,12 @@ def create_app(
         with psycopg.connect(settings.database_url) as conn:
             conn.execute(SCHEMA.read_text())
         app.state.pool = ConnectionPool(
-            settings.database_url, configure=register_vector, kwargs={"row_factory": dict_row}, open=True
+            settings.database_url,
+            configure=register_vector,
+            check=ConnectionPool.check_connection,  # replaces connections lost when PostgreSQL restarts
+            timeout=10,
+            kwargs={"row_factory": dict_row},
+            open=True,
         )
         app.state.vision = vision or Vision()
         app.state.basepic = basepic or BasePic(settings.basepic_url, settings.basepic_key)
@@ -142,6 +147,11 @@ def create_app(
         if settings.secure:
             headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
+
+    @app.exception_handler(psycopg.OperationalError)
+    def database_down(request: Request, error: psycopg.OperationalError):
+        log.error("The database can't be reached: %s", error)
+        return JSONResponse({"detail": "The site can't reach its database right now. Try again in a minute."}, 503)
 
     app.add_middleware(
         CORSMiddleware,

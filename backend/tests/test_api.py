@@ -344,3 +344,19 @@ def test_only_the_owner_can_recommend(client, auth):
 def test_bad_gps_is_ignored(client, auth):
     exif = gps_exif(lat=(0, 0, 0), lon=(0, 0, 0))
     assert upload(client, auth, jpeg(exif=exif), find_places="true").json()["place_lookup"] == "no_location"
+
+
+def test_a_database_restart_does_not_break_the_next_request(client):
+    client.post("/api/workspaces")
+    with psycopg.connect(DATABASE, autocommit=True) as conn:
+        conn.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")
+    assert client.post("/api/workspaces").status_code == 201
+
+
+def test_an_unreachable_database_gives_a_clear_message(client, monkeypatch):
+    def refuse(*_, **__):
+        raise psycopg.OperationalError("connection refused")
+
+    monkeypatch.setattr(client.app.state.pool, "connection", refuse)
+    reply = client.post("/api/workspaces")
+    assert reply.status_code == 503 and "database" in reply.json()["detail"]
