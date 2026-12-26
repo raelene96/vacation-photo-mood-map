@@ -216,6 +216,8 @@ def save_setting(key: Literal[tuple(SITE_SETTINGS)], body: Setting, request: Req
 def _check_setting(app, key: str, value: str) -> None:
     if key == "solana_network" and value not in GENESIS:
         raise HTTPException(422, "Choose devnet or mainnet.")
+    if key == "confirm_email" and value not in ("on", "off"):
+        raise HTTPException(422, "Choose on or off.")
     if key in ("solana_rpc_url", "nft_api_url") and not value.startswith("https://"):
         raise HTTPException(422, "That address has to start with https://.")
     if key == "nft_collection":

@@ -50,7 +50,7 @@
       <h2>Sign-in and security</h2>
       <app-notes [work]="security" />
       @if (user.email) {
-        @if (!user.email_verified && user.role !== 'admin') {
+        @if (session.confirmsEmail() && !user.email_verified && user.role !== 'admin') {
           <div class="cluster">
             <p>Your email isn’t confirmed yet.</p>
             <button type="button" class="btn" [disabled]="security.busy()" (click)="resend()" data-testid="button-resend">Send the link again</button>

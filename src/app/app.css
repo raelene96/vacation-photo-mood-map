@@ -105,6 +105,24 @@
   text-align: center;
 }
 
+.contact {
+  margin-left: var(--space-3);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.join {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin-top: var(--space-5);
+}
+
+.join p {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
 .socials {
   margin-bottom: var(--space-12);
 }

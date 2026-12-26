@@ -72,11 +72,12 @@ SITE_SETTINGS = {
     "nft_api_url": {"label": "NFT lookup address (DAS API)", "help": "For example https://mainnet.helius-rpc.com/?api-key=… Needed to check NFTs and show them as icons.", "secret": True},
     "nft_collection": {"label": "NFT collection address", "help": "Optional. When set, only NFTs from this collection count."},
     "shippo_key": {"label": "Shippo API key", "help": "Confirms deliveries automatically.", "secret": True},
-    "smtp_host": {"label": "Email server", "help": "For example smtp-relay.brevo.com. Cloudflare Email Routing only receives mail."},
-    "smtp_port": {"label": "Email server port", "help": "Usually 587.", "default": "587"},
-    "smtp_user": {"label": "Email username", "help": ""},
-    "smtp_password": {"label": "Email password", "help": "", "secret": True},
+    "smtp_host": {"label": "Email server", "help": "smtp.mx.cloudflare.net for Cloudflare Email Sending, or smtp.resend.com for Resend."},
+    "smtp_port": {"label": "Email server port", "help": "465 for Cloudflare. Usually 587 elsewhere.", "default": "587"},
+    "smtp_user": {"label": "Email username", "help": "api_token for Cloudflare, resend for Resend."},
+    "smtp_password": {"label": "Email password", "help": "The API token or key from your email service.", "secret": True},
     "mail_from": {"label": "Send email from", "help": "For example hello@travelmoodmap.com."},
+    "confirm_email": {"label": "Ask new accounts to confirm their email", "help": "Turn on once the test email arrives.", "choices": ["off", "on"], "default": "off"},
 }
 
 

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, inject, signal, viewChild } from '@angular/core';
 
 import { Album, formatDate } from './album';
 import { ShareLink } from './models';
@@ -12,7 +12,7 @@ const WHEN = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric'
   selector: 'app-links-menu',
   imports: [Notes],
   template: `
-    <details data-testid="menu-links">
+    <details #menu data-testid="menu-links">
       <summary class="btn" data-testid="button-links">Links ({{ album.shares().length }})</summary>
       <div class="box">
         <app-notes [work]="work" />
@@ -58,6 +58,7 @@ const WHEN = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric'
       max-height: 60vh;
       margin-top: var(--space-2);
       overflow: auto;
+      overscroll-behavior: contain;
       box-shadow: var(--shadow-lg);
     }
     @media (max-width: 560px) {
@@ -82,6 +83,34 @@ export class LinksMenu {
   protected readonly when = (iso: string): string => WHEN.format(new Date(iso));
   protected readonly work = new Work();
   protected readonly confirming = signal('');
+
+  private readonly menu = viewChild.required<ElementRef<HTMLDetailsElement>>('menu');
+
+  @HostListener('document:click', ['$event'])
+  protected onClick(event: Event): void {
+    if (!event.composedPath().includes(this.menu().nativeElement)) {
+      this.close();
+    }
+  }
+
+  /** Only the page scrolling counts. The list can still be scrolled while it's open. */
+  @HostListener('window:scroll')
+  protected onScroll(): void {
+    this.close();
+  }
+
+  @HostListener('keydown.escape')
+  protected onEscape(): void {
+    if (this.menu().nativeElement.open) {
+      this.close();
+      this.menu().nativeElement.querySelector('summary')!.focus();
+    }
+  }
+
+  private close(): void {
+    this.menu().nativeElement.open = false;
+    this.confirming.set('');
+  }
 
   protected copy(share: ShareLink): void {
     const link = `${location.origin}${location.pathname}#share=${share.slug}`;

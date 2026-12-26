@@ -22,6 +22,7 @@ interface SessionInfo {
   user: User | null;
   network: 'devnet' | 'mainnet';
   email_ready: boolean;
+  confirm_email: boolean;
 }
 
 /** Who is signed in. The server checks this again on every request. */
@@ -33,6 +34,8 @@ export class Session {
   readonly user = signal<User | null>(null);
   readonly network = signal<'devnet' | 'mainnet'>('devnet');
   readonly emailReady = signal(false);
+  /** Off until the admin switches on email confirmation. */
+  readonly confirmsEmail = signal(false);
   readonly ready = signal(false);
   readonly icon = computed(() => this.api.src(this.user()?.icon ?? '/api/icon'));
 
@@ -43,6 +46,7 @@ export class Session {
         this.user.set(info.user);
         this.network.set(info.network);
         this.emailReady.set(info.email_ready);
+        this.confirmsEmail.set(info.confirm_email);
       } catch {
         // The gallery explains when the API can't be reached.
       }

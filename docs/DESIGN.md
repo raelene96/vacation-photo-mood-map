@@ -46,9 +46,14 @@ Page previews come from Open Graph data and `yt-dlp`. YouTube and TikTok pages l
 
 Python turns the account's icon into a 3D model with `trimesh`. A CLIP comparison decides whether the picture shows something living. Living icons get arms and legs and walk. Round icons roll. pgvector averages the photos in your album, or the shared album you're viewing, to set its pace and mood. Clicking it stops it and opens your visited links, grouped by who shared them. It also gives each account type a first-time tour.
 
+## Photo web and links web
+
+Signed-in people see their own photos as a spider web. pgvector finds each photo's three closest neighbours, then adds the strongest threads needed so no group hangs loose. Bolder threads mean closer photos. With two or more open links, a second web joins the shared albums by their average photo, and names the pair of photos that brings two albums closest. It shows the 13 newest links. Both are left out of shared albums, so visitors never see them.
+
 ## Security
 
 - **Passwords** use Argon2id. No one can rehash a password without knowing it, so old hashes are upgraded at the next sign-in. A weekly job reports how many are left.
+- **Email confirmation** is off until the admin turns it on in Settings, which needs a working mail service.
 - **Sign-in** uses a random token in an HttpOnly cookie. Only its hash is stored, and it is checked on every request. A reset ends every session.
 - **SQL injection** is prevented by sending values separately from the SQL.
 - **HTTPS** is required on the public address, with HSTS, a content security policy and a check that requests come from the site.
@@ -68,7 +73,7 @@ Deleting a share link deletes the shared copies. Your original photos stay in yo
 
 | Area | Address |
 |---|---|
-| Photos, shares, places | `/api/photos`, `/api/shares`, `/api/shared/{slug}`, `/api/places/*` |
+| Photos, shares, places | `/api/photos`, `/api/shares`, `/api/web`, `/api/shared/{slug}`, `/api/places/*` |
 | Accounts | `/api/register`, `/api/login`, `/api/logout`, `/api/session`, `/api/wallet/*`, `/api/password/*`, `/api/email/*`, `/api/me/*` |
 | Tasks and SOL | `/api/chores/*`, `/api/sol-payments/*` |
 | Shops and buyers | `/api/shop/*`, `/api/shops/{slug}`, `/api/products/{id}/buy`, `/api/purchases/*`, `/api/webhooks/{provider}/{shop}` |

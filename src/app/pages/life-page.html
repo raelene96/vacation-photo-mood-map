@@ -7,49 +7,7 @@
   <app-notes [work]="work" />
 
   @if (life(); as mine) {
-    <details class="fold" open data-tour="money">
-      <summary data-testid="button-money">Financial</summary>
-      <div>
-        <h2>Yearly to-dos</h2>
-        <ul class="rows">
-          @for (todo of mine.todos; track todo.id) {
-            <li class="split" data-testid="row-todo">
-              <label class="check">
-                <input type="checkbox" [checked]="todo.done" [disabled]="work.busy()" (change)="toggle(todo)" data-testid="checkbox-todo" />
-                <span [class.done]="todo.done">{{ todo.title }}@if (todo.due) { <br /><small>{{ todo.due }}</small> }</span>
-              </label>
-              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('todos', todo.id)" [attr.aria-label]="'Delete ' + todo.title" data-testid="button-delete-todo">Delete</button>
-            </li>
-          }
-        </ul>
-        <form class="fields" (submit)="add($event, 'todos')">
-          <label class="field">New to-do <input name="title" required maxlength="200" data-testid="input-todo" /></label>
-          <label class="field">When <input name="due" maxlength="80" placeholder="April 15" data-testid="input-todo-due" /></label>
-          <button class="btn" [disabled]="work.busy()" data-testid="button-add-todo">Add</button>
-        </form>
-
-        <h2>Financial websites</h2>
-        <ul class="rows">
-          @for (site of mine.sites; track site.id) {
-            <li class="split" data-testid="row-site">
-              <span><a [href]="site.url" target="_blank" rel="noopener noreferrer">{{ site.name }}</a>@if (site.note) { <br /><span class="muted">{{ site.note }}</span> }</span>
-              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('sites', site.id)" [attr.aria-label]="'Delete ' + site.name">Delete</button>
-            </li>
-          }
-        </ul>
-        <form class="fields" (submit)="add($event, 'sites')">
-          <label class="field">Name <input name="name" required maxlength="100" data-testid="input-site-name" /></label>
-          <label class="field">Address <input name="url" type="url" required placeholder="https://" data-testid="input-site-url" /></label>
-          <label class="field">Note (optional) <input name="note" maxlength="500" data-testid="input-site-note" /><small>Don’t save passwords or account numbers here.</small></label>
-          <button class="btn" [disabled]="work.busy()" data-testid="button-add-site">Add</button>
-        </form>
-
-        <h2>Taxes</h2>
-        <p class="muted" data-testid="text-taxes">No entries available yet.</p>
-      </div>
-    </details>
-
-    <details class="fold" data-tour="auto">
+    <details class="fold" open data-tour="auto">
       <summary data-testid="button-auto">Auto</summary>
       <div>
         @for (car of mine.vehicles; track car.id) {
@@ -108,6 +66,48 @@
           <label class="field">Registration cost in USD <input name="cost" type="number" min="0" max="10000" step="0.01" /></label>
           <button class="btn btn--primary" [disabled]="work.busy()" data-testid="button-add-vehicle">Add car</button>
         </form>
+      </div>
+    </details>
+
+    <details class="fold" data-tour="money">
+      <summary data-testid="button-money">Financial</summary>
+      <div>
+        <h2>Yearly to-dos</h2>
+        <ul class="rows">
+          @for (todo of mine.todos; track todo.id) {
+            <li class="split" data-testid="row-todo">
+              <label class="check">
+                <input type="checkbox" [checked]="todo.done" [disabled]="work.busy()" (change)="toggle(todo)" data-testid="checkbox-todo" />
+                <span [class.done]="todo.done">{{ todo.title }}@if (todo.due) { <br /><small>{{ todo.due }}</small> }</span>
+              </label>
+              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('todos', todo.id)" [attr.aria-label]="'Delete ' + todo.title" data-testid="button-delete-todo">Delete</button>
+            </li>
+          }
+        </ul>
+        <form class="fields" (submit)="add($event, 'todos')">
+          <label class="field">New to-do <input name="title" required maxlength="200" data-testid="input-todo" /></label>
+          <label class="field">When <input name="due" maxlength="80" placeholder="April 15" data-testid="input-todo-due" /></label>
+          <button class="btn" [disabled]="work.busy()" data-testid="button-add-todo">Add</button>
+        </form>
+
+        <h2>Financial websites</h2>
+        <ul class="rows">
+          @for (site of mine.sites; track site.id) {
+            <li class="split" data-testid="row-site">
+              <span><a [href]="site.url" target="_blank" rel="noopener noreferrer">{{ site.name }}</a>@if (site.note) { <br /><span class="muted">{{ site.note }}</span> }</span>
+              <button type="button" class="link" [disabled]="work.busy()" (click)="remove('sites', site.id)" [attr.aria-label]="'Delete ' + site.name">Delete</button>
+            </li>
+          }
+        </ul>
+        <form class="fields" (submit)="add($event, 'sites')">
+          <label class="field">Name <input name="name" required maxlength="100" data-testid="input-site-name" /></label>
+          <label class="field">Address <input name="url" type="url" required placeholder="https://" data-testid="input-site-url" /></label>
+          <label class="field note">Note (optional) <input name="note" maxlength="500" data-testid="input-site-note" /><small>No passwords or account numbers here.</small></label>
+          <button class="btn" [disabled]="work.busy()" data-testid="button-add-site">Add</button>
+        </form>
+
+        <h2>Taxes</h2>
+        <p class="muted" data-testid="text-taxes">No entries available yet.</p>
       </div>
     </details>
 

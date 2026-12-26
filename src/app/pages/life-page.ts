@@ -64,6 +64,16 @@ const STATES =
       color: var(--color-text-muted);
       text-decoration: line-through;
     }
+    /* Sits in the gap under the row, so the row stays one line tall. */
+    .note {
+      position: relative;
+    }
+    .note small {
+      position: absolute;
+      top: 100%;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
   `,
 })
 export class LifePage implements OnInit {

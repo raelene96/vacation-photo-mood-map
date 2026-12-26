@@ -44,7 +44,7 @@ export const TOURS: Record<Exclude<Role, 'admin'>, TourStep[]> = {
   regular: [
     GALLERY,
     { page: '', target: 'nearby', text: 'Find parks and museums near you, or follow your route and I’ll keep the list fresh.' },
-    { page: 'lists', target: 'money', text: 'Keep yearly money to-dos, your car’s history and green-living tips here.' },
+    { page: 'lists', target: 'auto', text: 'Keep your car’s history, yearly money to-dos and green-living tips here.' },
     { page: '', target: 'purchases', text: 'Things you buy show up here. Confirm they arrived, or ask for your money back.' },
     LINKS,
     LAST,

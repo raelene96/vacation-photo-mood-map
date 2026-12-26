@@ -424,6 +424,9 @@ CREATE TABLE IF NOT EXISTS pets (
     toured_at   timestamptz
 );
 
+-- Which version of the shapes in app/pets.py a pet was built with, so old ones can be remade.
+ALTER TABLE pets ADD COLUMN IF NOT EXISTS shapes text NOT NULL DEFAULT '1';
+
 -- Shared links a signed-in person opened. The owner of a link never sees this.
 CREATE TABLE IF NOT EXISTS link_history (
     user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

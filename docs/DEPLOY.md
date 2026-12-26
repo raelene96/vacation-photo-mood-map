@@ -87,7 +87,18 @@ Open https://travelmoodmap.com and sign in.
 
 **Receiving.** In Cloudflare, open **Compute > Email Service > Email Routing**, onboard the domain, confirm your Gmail address under Destination Addresses, and [add a routing rule](https://developers.cloudflare.com/email-service/get-started/route-emails/) such as `hello@travelmoodmap.com` to your Gmail.
 
-**Sending.** Forwarding can't send. The site needs a mail service with SMTP for email confirmations, password resets and order notices. Sign up with one, verify the domain by adding the DNS records it gives you, then enter its server, port, user name, password and From address in **Admin > Settings**. Press **Send me a test email**.
+**Sending.** Forwarding can't send. The site sends password resets and order notices through any mail service that offers SMTP. Pick one, verify the domain with it, and enter these in **Admin > Settings**:
+
+| | Resend | Cloudflare Email Sending |
+|---|---|---|
+| Cost | [Free up to 3,000 a month, 100 a day](https://resend.com/pricing) | [Workers Paid plan to email anyone, 3,000 a month included](https://developers.cloudflare.com/email-service/platform/pricing/) |
+| Server | [`smtp.resend.com`](https://resend.com/docs/send-with-smtp) | [`smtp.mx.cloudflare.net`](https://developers.cloudflare.com/email-service/api/send-emails/smtp/) |
+| Port | `465` | `465` |
+| User name | `resend` | `api_token` |
+| Password | Your API key | An API token with **Email Sending: Edit** |
+| From | `hello@travelmoodmap.com` | `hello@travelmoodmap.com` |
+
+Press **Send me a test email**. Once it arrives, you can set **Ask new accounts to confirm their email** to on. It's off until then, so new accounts work straight away.
 
 ## 6. Update the site later
 

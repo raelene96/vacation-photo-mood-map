@@ -24,7 +24,9 @@
       @if (album.shares().length) {
         <app-links-menu />
       }
-      <button class="btn btn--primary" type="button" (click)="signingIn.set(true)" data-testid="button-open-sign-in">Sign in</button>
+      @if (invited()) {
+        <button class="btn btn--primary" type="button" (click)="signingIn.set(true)" data-testid="button-open-sign-in">Sign in</button>
+      }
     }
     <button class="theme-toggle" type="button" (click)="toggleTheme()" [attr.aria-label]="'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' mode'" data-testid="button-theme-toggle">
       <span aria-hidden="true">{{ theme === 'dark' ? '☼' : '☾' }}</span>
@@ -150,6 +152,12 @@
         <div>
           <p class="eyebrow">Mood map</p>
           <h2 id="mood-title">Choose the emotional route</h2>
+          @if (api.enabled && session.ready() && !session.user() && !invited()) {
+            <div class="join" data-testid="section-join">
+              <p>Make your own shareable albums, whether you’re a traveler, craft shop, influencer or NFT owner.</p>
+              <button class="btn btn--primary" type="button" (click)="signingIn.set(true)" data-testid="button-open-sign-in">Sign in</button>
+            </div>
+          }
         </div>
 
         <div class="mood-list" role="list" aria-label="Photo mood filters">
@@ -168,6 +176,10 @@
           </button>
         </div>
       </section>
+
+      @if (session.user() && view() === 'album') {
+        <app-photo-web (opened)="openPhoto($event)" />
+      }
 
       <section *ngIf="view() !== 'link-closed'" class="gallery-section" aria-labelledby="gallery-title">
         <div class="section-heading">
@@ -231,7 +243,7 @@
 </main>
 
 <footer class="site-footer">
-  <p>Peace and love in the internet. <a href="#terms" data-testid="link-terms">Terms of service</a></p>
+  <p>Peace and love in the internet. <a href="#terms" data-testid="link-terms">Terms of service</a> <span class="contact" data-testid="text-contact">hello @ travelmoodmap . com</span></p>
 </footer>
 
 <section *ngIf="selectedPhoto as photo" class="detail-backdrop" aria-label="Selected photo details">

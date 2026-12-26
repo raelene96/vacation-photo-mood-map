@@ -118,6 +118,7 @@ def claim_album(conn, user: dict, workspace: UUID | None) -> None:
 
 def describe(app, user: dict) -> dict:
     with app.state.pool.connection() as conn:
+        pets.refresh(app, conn, user)
         pet = conn.execute("SELECT body, version, hidden, toured_at FROM pets WHERE user_id = %s", (user["id"],)).fetchone()
         slug = conn.execute("SELECT slug FROM shops WHERE user_id = %s", (user["id"],)).fetchone()
     return {
@@ -142,6 +143,7 @@ def session(request: Request, user: MaybeUser):
         "user": describe(app, user) if user else None,
         "network": site_setting(app, "solana_network"),
         "email_ready": mail_ready(app),
+        "confirm_email": confirms_email(app),
         "terms_version": TERMS_VERSION,
     }
 
@@ -281,14 +283,20 @@ def _email_link(app, user_id: UUID, purpose: str, hours: int) -> str:
     return f"{app.state.settings.app_url}/#{purpose}={token}"
 
 
+def confirms_email(app) -> bool:
+    return site_setting(app, "confirm_email") == "on" and mail_ready(app)
+
+
 def send_verification(app, user: dict) -> None:
-    if mail_ready(app) and user["email"]:
+    if user["email"] and confirms_email(app):
         link = _email_link(app, user["id"], "verify", 48)
         send_mail(app, user["email"], "Confirm your email", f"Open this link within two days to confirm your email:\n\n{link}")
 
 
 @router.post("/email/resend")
 def resend(request: Request, user: User):
+    if not confirms_email(request.app):
+        raise HTTPException(409, "Emails don't need confirming right now.")
     limit(request.app, "email", str(user["id"]), 3, timedelta(hours=1), "Wait {minutes} minutes before asking again.")
     send_verification(request.app, user)
     return {"ok": True}
