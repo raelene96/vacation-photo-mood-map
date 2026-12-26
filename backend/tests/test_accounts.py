@@ -915,3 +915,69 @@ def test_saving_keys_needs_a_fixed_secret(tmp_path, outside):
     with pytest.raises(RuntimeError):
         make_app(tmp_path, FakeBasePic(), FakeVision(), FakeWikidata(), outside, secret_key="short", app_url="https://travelmoodmap.com")
     assert security.COOKIE
+
+
+# --- what other people see on a shared album -----------------------------------------------------------------
+
+
+def test_account_holders_keep_links_whose_photos_are_gone(visit):
+    owner, admin, guest = visit(), visit(), visit()
+    join(owner)
+    make_admin(admin)
+    photos = [upload(owner, {}, jpeg()).json()["id"] for _ in range(2)]
+    slugs = [share(owner, {}, [photo]).json()["slug"] for photo in photos]
+    assert owner.delete(f"/api/photos/{photos[0]}").json() == {"copies_removed": True}
+    assert admin.delete(f"/api/admin/list/photos/{photos[1]}").status_code == 200
+    assert {(s["slug"], s["photos"]) for s in owner.get("/api/shares").json()} == {(slug, 0) for slug in slugs}
+    assert guest.get(f"/api/shared/{slugs[0]}").json()["photos"] == []
+    assert sql("SELECT count(*) FROM shared_copies") == [(0,)]  # the public copies are still deleted
+    owner.delete(f"/api/shares/{slugs[0]}")
+    assert [s["slug"] for s in owner.get("/api/shares").json()] == [slugs[1]]
+    assert guest.get(f"/api/shared/{slugs[0]}").status_code == 404
+
+
+def test_visitors_see_the_sharers_current_pet(visit):
+    owner, guest = visit(), visit()
+    me = join(owner)
+    slug = share(owner, {}, [upload(owner, {}, jpeg()).json()["id"]]).json()["slug"]
+    pet = lambda browser: browser.get(f"/api/shared/{slug}").json()["owner"]["pet"]  # noqa: E731
+    model = lambda: guest.get(f"/api/shared/{slug}/pet")  # noqa: E731
+    assert pet(guest) == {"version": me["pet"]["version"], "mine": False} and pet(owner)["mine"]
+    first = model().content
+    changed = owner.post("/api/me/icon", files={"image": ("me.jpg", jpeg(RED), "image/jpeg")}).json()
+    assert pet(guest)["version"] == changed["pet"]["version"] != me["pet"]["version"]
+    assert model().content == owner.get("/api/pet/model").content != first
+    owner.put("/api/pet", json={"hidden": True})
+    assert pet(guest) is None and model().status_code == 404
+    owner.put("/api/pet", json={"hidden": False})
+    assert model().status_code == 200
+    sql("UPDATE users SET disabled_at = now() WHERE id = %s", me["id"])
+    assert pet(guest) is None and model().status_code == 404
+    sql("UPDATE users SET disabled_at = NULL")
+    owner.delete(f"/api/shares/{slug}")
+    assert model().status_code == 404
+
+
+def test_albums_shared_without_an_account_have_no_pet(visit):
+    guest = visit()
+    key = new_album(guest)
+    slug = share(guest, key, [upload(guest, key, jpeg()).json()["id"]]).json()["slug"]
+    assert guest.get(f"/api/shared/{slug}").json()["owner"]["pet"] is None
+    assert guest.get(f"/api/shared/{slug}/pet").status_code == 404
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_a_new_album_leaves_earlier_ones_open_everywhere(visit, signed_in):
+    owner = visit()
+    key = {} if signed_in else new_album(owner)
+    if signed_in:
+        join(owner)
+    slugs = []
+    for size in (1, 2, 3):  # new photos each time, as someone adding another trip would
+        photos = [upload(owner, key, jpeg()).json()["id"] for _ in range(size)]
+        slugs.append(share(owner, key, photos).json()["slug"])
+    for computer in (visit(), visit()):
+        assert [len(computer.get(f"/api/shared/{slug}").json()["photos"]) for slug in slugs] == [1, 2, 3]
+    assert {s["slug"] for s in owner.get("/api/shares", headers=key).json()} == set(slugs)
+    owner.delete(f"/api/shares/{slugs[1]}", headers=key)
+    assert [visit().get(f"/api/shared/{slug}").status_code for slug in slugs] == [200, 404, 200]

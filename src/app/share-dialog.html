@@ -17,6 +17,7 @@
           <button class="quiet" type="button" [disabled]="busy()" (click)="stop(share)" data-testid="button-stop-sharing">Stop sharing</button>
         </div>
       }
+      <p data-testid="text-links-stay">Each link is its own album. Making a new one leaves these open.</p>
       @if (isLocal) {
         <p>These links only open on this computer until the app is hosted.</p>
       }
@@ -27,6 +28,7 @@
     <h3 id="clear-title">Ready to share ({{ ready().length }})</h3>
     @if (clear().length) {
       <p>The privacy check can miss things. Look at each photo and untick any you want to keep private.</p>
+      <button class="quiet" type="button" [disabled]="busy()" (click)="tickAll(!ready().length)" data-testid="button-tick-all">{{ ready().length ? 'Untick all' : 'Tick all' }}</button>
       <ul>
         @for (photo of clear(); track photo.id) {
           <li>

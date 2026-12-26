@@ -28,9 +28,9 @@
         <button class="btn btn--primary" type="button" (click)="signingIn.set(true)" data-testid="button-open-sign-in">Sign in</button>
       }
     }
-    <button class="theme-toggle" type="button" (click)="toggleTheme()" [attr.aria-label]="'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' mode'" data-testid="button-theme-toggle">
-      <span aria-hidden="true">{{ theme === 'dark' ? '☼' : '☾' }}</span>
-      <span>{{ theme === 'dark' ? 'Light' : 'Dark' }}</span>
+    <button class="theme-toggle" type="button" (click)="toggleTheme()" [attr.aria-label]="'Switch to ' + (theme() === 'dark' ? 'light' : 'dark') + ' mode'" data-testid="button-theme-toggle">
+      <span aria-hidden="true">{{ theme() === 'dark' ? '☼' : '☾' }}</span>
+      <span>{{ theme() === 'dark' ? 'Light' : 'Dark' }}</span>
     </button>
   </nav>
 </header>
@@ -186,6 +186,8 @@
 
         @if (view() === 'loading') {
           <p class="empty" data-testid="text-loading">Loading photos…</p>
+        } @else if (!photos().length) {
+          <p class="empty" data-testid="text-empty-album">This album has no photos right now.</p>
         } @else if (!filteredPhotos.length) {
           <p class="empty">No {{ selectedMood }} photos in this album. Choose another mood.</p>
         }
@@ -269,6 +271,9 @@
       </dl>
       @if (photo.reasons) {
         <app-photo-places [photoId]="photo.id" />
+        @if (confirmingDelete() && album.shares().length) {
+          <p data-testid="text-delete-warning">This also removes it from every album you’ve shared. To leave it out of a new album, keep it and untick it when you share.</p>
+        }
         <div class="actions">
           @if (confirmingDelete()) {
             <button class="action action--primary" type="button" [disabled]="deleting()" (click)="deletePhoto(photo)" data-testid="button-confirm-delete">Delete for good</button>
@@ -302,6 +307,6 @@
   <app-account-dialog [resetToken]="resetToken()" (entered)="onEntered($event)" (closed)="closeAccount()" />
 }
 
-@if (session.user()?.pet && !session.user()!.pet!.hidden) {
-  <app-pet [share]="shared()?.slug ?? ''" />
+@if (pet(); as shown) {
+  <app-pet [share]="shared()?.slug ?? ''" [owner]="shown.owner" (signIn)="signingIn.set(true)" />
 }

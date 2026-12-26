@@ -1,5 +1,6 @@
-import { Component, computed, effect, ElementRef, HostListener, inject, input, OnDestroy, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, HostListener, inject, input, OnDestroy, output, signal, untracked, viewChild } from '@angular/core';
 
+import { AlbumOwner } from './album';
 import { Api } from './api';
 import { Mood } from './models';
 import { Notes } from './notes';
@@ -17,20 +18,27 @@ interface Visit {
   open: boolean;
 }
 
+const CATEGORIES = [
+  { title: 'NFT and Jupiter owners', category: 'nft' },
+  { title: 'Craft shops', category: 'craft' },
+  { title: 'Influencers', category: 'influencer' },
+  { title: 'Travelers', category: 'regular' },
+];
+
 /** The pet: a 3D version of someone's icon that wanders, gives a tour, and keeps their link history. */
 @Component({
   selector: 'app-pet',
   imports: [Notes],
   template: `
-    <button #walker type="button" class="walker" (click)="toggle()" [attr.aria-expanded]="open()" aria-controls="pet-panel" aria-label="Your pet. Open its menu" data-testid="button-pet">
+    <button #walker type="button" class="walker" (click)="toggle()" [attr.aria-expanded]="open()" aria-controls="pet-panel" [attr.aria-label]="(owner() ? 'Pet of the person who shared this album' : 'Your pet') + '. Open its menu'" data-testid="button-pet">
       <canvas #canvas [hidden]="flat()" width="132" height="132"></canvas>
       @if (flat()) {
-        <img class="avatar avatar--large" [src]="session.icon()" alt="" />
+        <img class="avatar avatar--large" [src]="icon()" alt="" />
       }
     </button>
 
     @if (open()) {
-      <section id="pet-panel" class="box panel" aria-label="Your pet" data-testid="panel-pet">
+      <section id="pet-panel" class="box panel" [attr.aria-label]="owner() ? 'Pet menu' : 'Your pet'" data-testid="panel-pet">
         @if (step(); as now) {
           <p aria-live="polite" data-testid="text-tour">{{ now.text }}</p>
           <div class="split">
@@ -40,9 +48,15 @@ interface Visit {
           </div>
         } @else {
           <div class="split">
-            <h2>Links you’ve opened</h2>
+            <h2>{{ session.user() ? 'Links you’ve opened' : 'Hello' }}</h2>
             <button type="button" class="btn" (click)="toggle()" data-testid="button-close-pet">Close</button>
           </div>
+          @if (owner()) {
+            <p class="muted" data-testid="text-pet-owner">This pet belongs to the person who shared this album.</p>
+          }
+          @if (!session.user()) {
+            <div><button type="button" class="btn btn--primary" (click)="signIn.emit()" data-testid="button-pet-sign-in">Sign in for a pet of your own</button></div>
+          }
           <app-notes [work]="work" />
           @for (group of groups(); track group.title) {
             <details class="fold">
@@ -73,10 +87,12 @@ interface Visit {
               </div>
             </details>
           }
-          <div class="cluster">
-            <button type="button" class="link" (click)="startTour()" data-testid="button-start-tour">Take the tour</button>
-            <button type="button" class="link" [disabled]="work.busy()" (click)="hide()" data-testid="button-hide-pet">Hide my pet</button>
-          </div>
+          @if (!owner()) {
+            <div class="cluster">
+              <button type="button" class="link" (click)="startTour()" data-testid="button-start-tour">Take the tour</button>
+              <button type="button" class="link" [disabled]="work.busy()" (click)="hide()" data-testid="button-hide-pet">Hide my pet</button>
+            </div>
+          }
         }
       </section>
     }
@@ -119,6 +135,9 @@ interface Visit {
 export class Pet implements OnDestroy {
   /** The shared album on screen, whose mood the pet picks up. Empty means your own photos. */
   readonly share = input('');
+  /** Whoever shared that album, when the pet is theirs. Null when it's your own. */
+  readonly owner = input<AlbumOwner | null>(null);
+  readonly signIn = output();
 
   private readonly api = inject(Api);
   protected readonly session = inject(Session);
@@ -136,26 +155,31 @@ export class Pet implements OnDestroy {
   });
   protected readonly step = computed(() => this.steps()[this.at()]);
   protected readonly groups = computed(() =>
-    [
-      { title: 'NFT and Jupiter owners', category: 'nft' },
-      { title: 'Craft shops', category: 'craft' },
-      { title: 'Influencers', category: 'influencer' },
-      { title: 'Travelers', category: 'regular' },
-    ].map((group) => ({ ...group, visits: this.visits().filter((visit) => visit.category === group.category) })),
+    (this.session.user() ? CATEGORIES : []).map((group) => ({ ...group, visits: this.visits().filter((visit) => visit.category === group.category) })),
   );
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private readonly walker = viewChild.required<ElementRef<HTMLButtonElement>>('walker');
-  private readonly version = computed(() => this.session.user()?.pet?.version);
-  private readonly toured = computed(() => this.session.user()?.pet?.toured ?? true);
+  protected readonly icon = computed(() => {
+    const owner = this.owner();
+    return owner ? this.api.src(owner.icon ?? '/api/icon') : this.session.icon();
+  });
+  /** Where the 3D model comes from. The version changes whenever its owner changes their icon. */
+  private readonly model = computed(() => {
+    const theirs = this.owner()?.pet?.version;
+    const mine = this.session.user()?.pet?.version;
+    return theirs ? `/api/shared/${encodeURIComponent(this.share())}/pet?v=${theirs}` : mine ? `/api/pet/model?v=${mine}` : '';
+  });
+  private readonly toured = computed(() => !!this.owner() || (this.session.user()?.pet?.toured ?? true));
   private scene: PetScene | null = null;
   private mood: Mood = 'calm';
   private gone = false;
 
   constructor() {
     effect(() => {
-      if (this.version()) {
-        untracked(() => void this.draw());
+      const model = this.model();
+      if (model) {
+        untracked(() => void this.draw(model));
       }
     });
     effect(() => {
@@ -187,7 +211,7 @@ export class Pet implements OnDestroy {
       return;
     }
     this.setOpen(!this.open());
-    if (this.open()) {
+    if (this.open() && this.session.user()) {
       void this.work.run(async () => this.visits.set(await this.api.request('GET', '/api/history')));
     }
   }
@@ -272,10 +296,10 @@ export class Pet implements OnDestroy {
     }
   }
 
-  private async draw(): Promise<void> {
+  private async draw(address: string): Promise<void> {
     try {
-      const [{ PetScene }, model] = await Promise.all([import('./pet-scene'), this.api.bytes(`/api/pet/model?v=${this.version()}`)]);
-      if (this.gone) {
+      const [{ PetScene }, model] = await Promise.all([import('./pet-scene'), this.api.bytes(address)]);
+      if (this.gone || address !== this.model()) {
         return;
       }
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -284,7 +308,11 @@ export class Pet implements OnDestroy {
       this.scene.mood = this.mood;
       this.scene.paused = this.open();
       await this.scene.load(model);
+      this.flat.set(false);
     } catch {
+      if (this.gone || address !== this.model()) {
+        return;
+      }
       // Without 3D graphics, the pet is a still picture of the icon.
       this.flat.set(true);
       this.walker().nativeElement.style.transform = `translateX(${innerWidth - 156}px)`;

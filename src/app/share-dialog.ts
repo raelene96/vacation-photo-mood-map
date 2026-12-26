@@ -73,6 +73,11 @@ export class ShareDialog {
     this.unticked.update((current) => flip(current, photo.id));
   }
 
+  protected tickAll(ticked: boolean): void {
+    this.status.set('');
+    this.unticked.set(new Set(ticked ? [] : this.clear().map((photo) => photo.id)));
+  }
+
   protected include(photo: PhotoItem): void {
     this.status.set('');
     this.included.update((current) => flip(current, photo.id));

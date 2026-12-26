@@ -177,6 +177,12 @@ def refresh(app, conn, user: dict) -> None:
         build(app, conn, user)
 
 
+def for_visitors(app, conn, owner: dict) -> dict | None:
+    """The pet shown on someone's shared albums, as it looks now. None if they hid it."""
+    refresh(app, conn, owner)
+    return conn.execute("SELECT model, version FROM pets WHERE user_id = %s AND NOT hidden", (owner["id"],)).fetchone()
+
+
 def use_builtin_icon(app, conn, user_id: UUID, name: Literal["jupiter"]) -> UUID:
     with Image.open(ASSETS / f"{name}.png") as file:
         rgba = file.convert("RGBA")
@@ -223,6 +229,25 @@ def model(request: Request, user: User):
         row = conn.execute("SELECT model, version FROM pets WHERE user_id = %s", (user["id"],)).fetchone()
     if not row:
         raise HTTPException(404, "This account doesn't have a pet yet.")
+    return _model_file(row)
+
+
+@router.get("/shared/{slug}/pet")
+def shared_model(slug: str, request: Request):
+    """The pet of whoever shared an album, for anyone holding its open link."""
+    with request.app.state.pool.connection() as conn:
+        owner = conn.execute(
+            """SELECT u.* FROM shares s JOIN users u ON u.workspace_id = s.workspace_id AND u.disabled_at IS NULL
+               WHERE s.slug = %s AND s.revoked_at IS NULL AND s.expires_at > now()""",
+            (slug,),
+        ).fetchone()
+        row = for_visitors(request.app, conn, owner) if owner else None
+    if not row:
+        raise HTTPException(404, "This album doesn't have a pet.")
+    return _model_file(row)
+
+
+def _model_file(row: dict) -> Response:
     return Response(bytes(row["model"]), media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400", "ETag": f'"{row["version"]}"'})
 
 

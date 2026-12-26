@@ -62,6 +62,8 @@ export interface AlbumOwner {
   socials: SocialPage[];
   reels: boolean;
   shop: ShopCard | null;
+  /** Their pet as it looks now. Null if they hid it, or have no account. */
+  pet: { version: string; mine: boolean } | null;
 }
 
 interface ApiSharedAlbum {
